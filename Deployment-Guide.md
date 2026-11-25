@@ -1,0 +1,1016 @@
+<!-- Generated from deploy/DEPLOYMENT.md by tools/build_wiki.py. Edit that file, not this page. -->
+
+# Plexus Deployment Guide (Docker)
+
+Complete instructions for deploying Plexus on a VM with Docker, PostgreSQL, and HTTPS.
+
+## Requirements
+
+- VM with Ubuntu 26.04 LTS (or RHEL/Rocky 9)
+- 2 CPU, 4 GB RAM, 40 GB disk
+- Static IP on your management network
+- DNS record (optional but recommended): e.g. `plexus.corp.local`
+
+## Quick Start (Ubuntu, one command)
+
+For a fresh Ubuntu box, the bootstrap script does everything in Steps 1–7
+below in a single run - installs Docker, clones the repo, generates certs,
+starts the stack, and opens firewall ports:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/RickeyNet/Plexus/main/deploy/bootstrap.sh | sudo bash  # one-shot install
+```
+
+Or after cloning manually:
+```bash
+sudo bash deploy/bootstrap.sh  # idempotent - safe to re-run
+```
+
+The script is idempotent: re-running it pulls the latest code and rebuilds.
+Skip to **Step 4: Edit .env** afterward if you want to change CORS origins
+or other settings. The detailed manual steps below remain authoritative for
+RHEL/Rocky and for understanding what the bootstrap automates.
+
+## Step 1: Install Docker
+
+Plexus uses `docker compose` (v2, plugin form). Ubuntu's `docker.io` package
+does **not** ship the compose plugin, and `docker-compose-plugin` is not in
+Ubuntu's default repos - you must use Docker's official apt repository.
+
+#### Ubuntu - Docker's official repo
+```bash
+sudo apt update  # refresh apt package index
+sudo apt install -y ca-certificates curl  # prereqs for HTTPS apt repos
+sudo install -m 0755 -d /etc/apt/keyrings  # create keyring dir for third-party signing keys
+# Download Docker's GPG signing key
+sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+sudo chmod a+r /etc/apt/keyrings/docker.asc  # make key world-readable so apt can verify packages
+# Register Docker's apt repo for your Ubuntu release codename and CPU arch
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo $VERSION_CODENAME) stable" | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
+
+sudo apt update  # refresh index with Docker repo added
+# Install engine, CLI, containerd runtime, buildx, and compose v2 plugin
+sudo apt install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+sudo systemctl enable docker && sudo systemctl start docker  # enable on boot and start now
+sudo usermod -aG docker $USER  # add user to docker group so docker runs without sudo
+# Log out and back in for the group change to take effect
+```
+
+
+###### RHEL / Rocky - Docker's official repo
+```bash
+sudo dnf -y install dnf-plugins-core  # install repo management plugin
+sudo dnf config-manager --add-repo https://download.docker.com/linux/rhel/docker-ce.repo  # register Docker's official RHEL repo
+# Install engine, CLI, containerd runtime, buildx, and compose v2 plugin
+sudo dnf install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+sudo systemctl enable docker && sudo systemctl start docker  # enable on boot and start now
+sudo usermod -aG docker $USER  # add user to docker group so docker runs without sudo
+```
+
+Verify both pieces are present:
+
+```bash
+docker --version  # confirm Docker engine is installed
+docker compose version  # confirm compose v2 plugin is installed
+```
+
+### Activate the `docker` group membership
+```bash
+sudo usermod -aG docker $USER  # only takes effect in **new** login sessions, so your
+# current shell can't talk to the Docker socket yet. Pick one:
+
+# Option A (cleanest) - log out and SSH back in
+
+exit  # close current shell so next login picks up group change
+
+# Option B - start a new shell with the group applied, no logout needed
+newgrp docker  # spawn a subshell with the docker group already active
+```
+
+Verify it worked - `docker` should appear in the output of `groups`, and a
+plain `docker ps` should run without `sudo`:
+
+```bash
+groups  # list groups your shell currently has - should include 'docker'
+docker ps  # list running containers - succeeds without sudo if group is active
+```
+
+If `docker ps` still fails with "permission denied while trying to connect to
+the docker API," you're still in the old session - log out fully and back in.
+
+## Step 2: Clone the Repository
+
+Install git first if it isn't already on the box:
+
+```bash
+sudo apt install -y git  # Ubuntu / Debian
+# sudo dnf install -y git  # RHEL / Rocky
+git --version  # confirm install
+```
+
+Then clone the repo:
+
+```bash
+sudo mkdir -p /opt/plexus  # create install directory (root-owned by default)
+sudo chown -R $USER:$USER /opt/plexus  # give your user ownership so git can write here
+cd /opt/plexus  # enter install directory
+git clone https://github.com/RickeyNet/Plexus .  # clone repo contents into current directory (note trailing dot)
+```
+
+## Step 3: Run the Setup Script
+
+```bash
+bash deploy/setup.sh  # run setup helper: generates .env, creates self-signed cert, verifies Docker
+```
+
+This automatically:
+- Generates `.env` (owner-readable only) with a random database password, API
+  token and first-login admin password, and prints the admin password once
+- Creates a self-signed TLS certificate in `certs/`
+- Verifies Docker is installed and ready
+
+## Step 4: Edit .env
+
+```bash
+nano .env  # open the generated env file for editing
+```
+
+The only value you **must** change:
+
+```
+APP_CORS_ORIGINS=https://plexus.corp.local
+```
+
+Set this to the hostname or IP your team will use to access Plexus in their browser.
+
+All other values (DB password, API token, first-login admin password) were
+auto-generated by the setup script.
+
+### Full .env Reference
+
+| Variable                   | Default          | Description                        |
+|----------------------------|------------------|------------------------------------|
+| `APP_HOST`                 | `0.0.0.0`        | Bind address (leave as-is)         |
+| `APP_PORT`                 | `8080`           | Internal app port (leave as-is)    |
+| `APP_HTTPS`                | `false`          | App speaks plain HTTP to nginx, which terminates TLS |
+| `APP_COOKIE_SECURE`        | `true`           | Mark cookies Secure (external scheme is HTTPS) |
+| `APP_HSTS`                 | `true`           | Enable HSTS header                 |
+| `APP_CORS_ORIGINS`         | (set by setup)   | Allowed browser origins            |
+| `APP_REQUIRE_API_TOKEN`    | `false`          | Gate the API behind `X-API-Token` (browser sessions don't need it) |
+| `APP_API_TOKEN`            | (empty = off)    | Static admin-equivalent token for automation and federation peers; skips CSRF, the API rate limit and the session limits. `setup.sh --with-api-token` (or `PLEXUS_ENABLE_API_TOKEN=true`) generates one; see *Server API token* below |
+| `INSTALL_CLOUD_SDKS`       | `true`           | Build arg: bake boto3/azure/google SDKs in (cloud accounts, AWS topology) |
+| `INCLUDE_PYODIDE`          | `true`           | Build arg: vendor the Pyodide runtime so Topology HTML exports trace paths offline (see below) |
+| `PLEXUS_PYODIDE_DIR`       | (unset)          | Runtime: directory of the Pyodide runtime, instead of `netcontrol/static/vendor/pyodide` |
+| `PLEXUS_IMAGE`             | (unset)          | Set by `upgrade.sh --image`; run a registry image instead of the local build |
+| `APP_ALLOW_SELF_REGISTER`  | `false`          | Block public registration          |
+| `APP_DB_ENGINE`            | `postgres`       | Database backend                   |
+| `APP_DATABASE_URL`         | (auto-generated) | PostgreSQL connection string       |
+| `APP_SESSION_KEY_FILE`     | `/app/state/session.key` | Session signing key location       |
+| `APP_ENCRYPTION_KEY_FILE`  | `/app/state/netcontrol.key` | Credential encryption key location |
+| `POSTGRES_DB`              | `plexus`         | Database name                      |
+| `POSTGRES_USER`            | `plexus`         | Database user                      |
+| `POSTGRES_PASSWORD`        | (auto-generated) | Database password                  |
+| `PLEXUS_INITIAL_ADMIN_PASSWORD` | (auto-generated) | First-login password of `admin`, read once on first boot; empty = random, printed to the app log |
+| `APP_MAX_REQUEST_BODY_MB`  | `10`             | Largest request body the app accepts outside the upload routes (see "Request size limits") |
+| `PLEXUS_MAX_IMAGE_UPLOAD_MB` | `2048`         | Largest software image upload; keep nginx's limit for `/api/upgrades/images` above it |
+| `PLEXUS_NETWORK_SUBNET`    | `172.30.80.0/24` | Subnet of the internal compose network; change only if it clashes with a host network |
+| `PLEXUS_NGINX_IP`          | `172.30.80.10`   | nginx's fixed address on that network, the only peer whose `X-Forwarded-For` the app trusts |
+
+## Step 5: Start Everything
+
+```bash
+docker compose up -d  # build images if needed and start all containers detached
+```
+
+This starts 3 containers and mounts persistent state into Docker volumes (`/app/state` and `/app/certs`):
+
+| Container         | Purpose                | Port                        |
+|-------------------|------------------------|-----------------------------|
+| `plexus-app`      | Plexus application     | 8080 (internal)             |
+| `plexus-postgres` | PostgreSQL 16 database | 5432 (internal)             |
+| `plexus-nginx`    | HTTPS reverse proxy    | 443 (public), 80 (redirect) |
+
+### Client addresses and the proxy
+
+Login lockout and the API rate limits count per client address, so the app
+must see the browser's address, not one the browser made up. nginx sets
+`X-Forwarded-For` to the address it received the connection from
+(`$remote_addr`), replacing any value the client sent, and the app trusts that
+header only from nginx's fixed address on the internal network
+(`FORWARDED_ALLOW_IPS`, set to `PLEXUS_NGINX_IP` in `docker-compose.yml`). The
+app's own port is published on host loopback only (`127.0.0.1:8080`) for
+debugging; requests there come from the Docker gateway, which is not trusted,
+so they cannot set a client address either. Do not set `FORWARDED_ALLOW_IPS`
+to `*`: the app would then take the left-most header entry, which the client
+chooses.
+
+If the pinned subnet `172.30.80.0/24` clashes with a network on the host
+(`docker compose up` fails with "Pool overlaps"), set `PLEXUS_NETWORK_SUBNET`
+and `PLEXUS_NGINX_IP` (an address inside it, not `.1`) in `.env`.
+
+#### Behind another load balancer
+
+When nginx itself sits behind a load balancer or another reverse proxy,
+`$remote_addr` is the balancer, so every user shares one lockout and
+rate-limit bucket and one user's failed logins can lock everyone out. Have
+nginx restore the real client address from the balancer's header, trusting it
+only from the balancer. Add to the `server` block in `deploy/nginx.conf`:
+
+```nginx
+set_real_ip_from 192.0.2.10;        # the balancer's address or subnet; repeat per balancer
+real_ip_header   X-Forwarded-For;   # the header the balancer sets (or X-Real-IP, proxy_protocol)
+real_ip_recursive on;
+```
+
+`$remote_addr` then becomes the client address the balancer reported, and the
+`X-Forwarded-For $remote_addr` lines pass it on. Never list a range clients
+can connect from in `set_real_ip_from`: anything sent from it is believed.
+Restart nginx after the change (`docker compose restart nginx`).
+
+### Request size limits
+
+nginx and the app both cap request bodies, so an unauthenticated client
+cannot make either hold a large body before authentication runs. Bodies over
+the limit get `413`.
+
+| Path | Limit (nginx / app) |
+|------|---------------------|
+| everything else | `10m` / `APP_MAX_REQUEST_BODY_MB` (10 MB) |
+| `POST /api/upgrades/images` (software images) | `2100m` / `PLEXUS_MAX_IMAGE_UPLOAD_MB` (2048) + 1 MB |
+| `POST /api/geo/floors/<id>/image` (floor plans) | `25m` / 20 MB + 1 MB |
+
+The upload paths are listed in `location` blocks in `deploy/nginx.conf` and in
+`netcontrol/body_limit.py`; keep the two in agreement. If you raise
+`PLEXUS_MAX_IMAGE_UPLOAD_MB` above about 2 GB, raise `client_max_body_size`
+in the `/api/upgrades/images` block with it. If you raise
+`APP_MAX_REQUEST_BODY_MB`, raise the server-level `client_max_body_size` too.
+
+### Connection and stream limits
+
+The app is one process, so long-lived streams and discovery runs are
+capped, per user and in all:
+
+| What | Per user | Server total | Settings |
+|------|----------|--------------|----------|
+| Discovery runs: inventory scan/sync (streamed, inline or background job), topology neighbor discovery | 3 | 12 | `APP_DISCOVERY_RUNS_PER_USER`, `APP_DISCOVERY_RUNS_TOTAL` |
+| Live streams: the topology utilization stream and the `/ws/*` job output sockets | 24 | 512 | `APP_LIVE_STREAMS_PER_USER`, `APP_LIVE_STREAMS_TOTAL` |
+
+Admins have the same limits, and the server API token counts as one user.
+A request past a limit gets `429` with a message naming it; a WebSocket past
+it is closed with code `1013` (try again later). A slot is freed when the
+run or stream ends, fails, or the browser closes it.
+
+nginx also limits each client address to 100 connections with a request in
+progress at once (`limit_conn` in `deploy/nginx.conf`; idle keep-alive
+connections do not count) and answers `429` past it. That leaves plenty of
+room for one browser with several tabs, streams and sockets. If many users
+reach Plexus through one shared NAT address, raise the number there.
+
+Password sign-in and self-registration (`/api/auth/login`,
+`/api/auth/register`) have a request rate per client address as well
+(`limit_req` in `deploy/nginx.conf`: 30 a minute with a burst of 20, `429`
+past it), because each request costs a slow password hash. The application
+has its own limits behind it: at most as many password sign-ins in progress
+per address as failures that lock it (Login Rules, default 5), 16 password
+checks at once on the whole server, and self-registration counted against
+the anonymous API write limit. A deployment without the shipped nginx
+config has only the application limits. Behind a shared NAT address, raise
+`rate` and `burst`.
+
+The AI access endpoint (`/mcp`, off until enabled in Settings > AI Access) is served through the same nginx `location /` block as the rest of the application: it answers each request with one JSON response, so it needs no extra proxy configuration and no extra port. See [docs/ai-access.md](AI-Access-MCP).
+
+Additional ports exposed on the app container:
+
+| Host port  | Container port | Purpose                       |
+|------------|----------------|-------------------------------|
+| `2055/udp` | `2055/udp`     | NetFlow v5/v9/IPFIX collector |
+| `6343/udp` | `6343/udp`     | sFlow collector               |
+| `162/udp`  | `10162/udp`    | SNMP trap receiver            |
+| `1514/udp` | `1514/udp`     | Syslog receiver               |
+| `1514/tcp` | `1514/tcp`     | Syslog receiver over TCP      |
+| `6514/tcp` | `6514/tcp`     | Syslog receiver over TLS      |
+
+The app runs as a non-root user, so the syslog and trap receivers listen on
+unprivileged ports (1514 and 10162). They are off until an admin turns them
+on in **Settings > Syslog & Traps**; after that they start with Plexus. Point
+devices at host port 162 for traps and 1514 for syslog. For devices that can
+only send syslog to UDP 514, add `"514:1514/udp"` to the `plexus` service's
+`ports` in `docker-compose.yml` (and open 514/udp in the firewall). A port
+changed in Settings needs the matching container port in `docker-compose.yml`.
+Syslog over TCP (1514/tcp) and TLS (6514/tcp) are separate listeners, also
+off until turned on in the same tab; a TCP or TLS sender cannot forge its
+source address (see [docs/syslog-rules.md](Syslog-Rules#transports)).
+
+## Step 6: Verify
+
+```bash
+docker compose ps  # check all 3 containers are running and healthy
+curl -k https://localhost/api/health  # hit health endpoint (-k allows the self-signed cert)
+docker compose logs -f plexus  # tail live app logs (Ctrl-C to detach; container keeps running)
+```
+
+## Step 7: Open Firewall
+
+Minimal rules for a quick start. For source-restricted rules, the
+`DOCKER-USER` hardening that actually filters traffic to published container
+ports, and flow-verification steps, see [FIREWALL.md](Firewall-Rules).
+
+```bash
+sudo ufw allow 443/tcp  # HTTPS - user access
+sudo ufw allow 80/tcp  # HTTP redirect to HTTPS
+sudo ufw allow 2055/udp  # NetFlow from network devices
+sudo ufw allow 162/udp  # SNMP traps (optional)
+sudo ufw allow 1514/udp  # Syslog (optional)
+sudo ufw allow 1514/tcp  # Syslog over TCP (optional)
+sudo ufw allow 6514/tcp  # Syslog over TLS (optional)
+```
+
+## Step 8: First Login and Configuration
+
+1. Browse to `https://<vm-ip-or-hostname>`
+   - You will see a certificate warning (expected with self-signed cert)
+   - Click through to proceed
+2. Login as `admin` with the one-time password `setup.sh` printed. There is
+   no default password; read it back with
+   `grep '^PLEXUS_INITIAL_ADMIN_PASSWORD=' .env`. If that line is empty, first
+   boot generates a random one and prints it once to the app log:
+   `docker compose logs plexus | grep -A3 'default admin'`
+3. You will be forced to change the password on first login
+4. Go to **Settings** to configure:
+
+### Configure LDAP / Active Directory (optional)
+
+1. Settings > Authentication Provider > select **LDAP / Active Directory**
+2. Fill in:
+
+| Field                    | Example                                               | Notes                      |
+|--------------------------|-------------------------------------------------------|----------------------------|
+| LDAP Server              | `dc01.corp.local`                                     | Your domain controller     |
+| Port                     | `389` (or `636` for SSL)                              | Check "Use SSL" for LDAPS  |
+| Service Account DN       | `CN=svc_plexus,OU=Service Accounts,DC=corp,DC=local`  | Needs read access          |
+| Service Account Password | *(password)*                                          |                            |
+| Base DN                  | `DC=corp,DC=local`                                    | LDAP search root           |
+| User Search Filter       | `(sAMAccountName={username})`                         | Default works for AD       |
+| Admin Group DN           | `CN=Network Admins,OU=Groups,DC=corp,DC=local`        | Members get admin role     |
+
+3. Check "Enable LDAP / Active Directory authentication"
+4. Save
+5. Test: log out, log back in with your AD credentials
+
+Without a service account (and without a user DN template) Plexus binds
+directly as `<username>@<domain>`, the domain taken from the Base DN's `DC=`
+parts, and reads the user's entry afterwards. Users then type the plain
+account name: a name containing `@` or `\` is refused. The entry must be the
+bound account's and the only match of the filter, or the sign-in is refused
+and the server log says why; narrow the filter or the Base DN in that case.
+A username is matched to its existing Plexus account without regard to case.
+
+### Create User Access Groups
+
+1. Settings > Access Groups > create groups like "Engineers", "NOC", "Read-Only"
+2. Assign features to each group (inventory, monitoring, topology, etc.)
+3. Assign users to groups (LDAP users are auto-provisioned on first login;
+   an LDAP login never takes over a local account or another provider's
+   account with the same username, see docs/administration.md, Authentication)
+
+### Enable Monitoring
+
+1. Settings > configure SNMP credentials for your device groups
+2. Settings > enable Scheduled Topology Discovery
+3. Settings > enable Monitoring
+
+### Add Devices
+
+1. Inventory > create groups (e.g., "Core", "Distribution", "Access")
+2. Add hosts manually or use SNMP discovery scan
+
+## Using Your Own TLS Certificate
+
+If your workplace has an internal Certificate Authority, replace the
+self-signed cert files generated by `setup.sh`:
+
+```bash
+# Drop your CA-signed cert and key into ./certs/ (cert.pem must be the full chain)
+cp your-cert.pem ./certs/cert.pem  # full chain certificate
+cp your-key.pem  ./certs/key.pem   # matching private key
+chmod 600 ./certs/key.pem          # restrict key file permissions
+docker compose restart nginx       # reload nginx with the new cert
+```
+
+The compose file bind-mounts `./certs` into both the app and nginx
+containers, so updating the files on disk is all that's needed -
+no volume copy step required. This eliminates the browser certificate
+warning for your team.
+
+## Day-to-Day Operations
+
+### Status & Monitoring
+
+The compose stack runs detached (`docker compose up -d`) with
+`restart: unless-stopped` on every container, so the app auto-starts on
+VM boot and auto-recovers from crashes. **Do not** sit on a foreground
+`docker compose logs -f` session - check status on demand instead.
+
+```bash
+# Quick health snapshot - service status, ports, uptime
+docker compose ps
+
+# Live logs (Ctrl-C to detach; the container keeps running)
+docker compose logs -f plexus
+
+# Recent activity without tailing
+docker compose logs --tail 50 plexus
+
+# Just errors and warnings
+docker compose logs plexus | grep -iE 'error|warning|exception'
+
+# Container resource usage (CPU, memory, network, disk I/O)
+docker stats --no-stream
+```
+
+For external monitoring (Nagios, Grafana, Prometheus blackbox, etc.),
+hit the app's health endpoint:
+
+```bash
+curl -k https://<vm-ip>/api/health
+# Returns 200 {"status": "ok"} when the app is up and the DB is reachable.
+```
+
+The primary status surface for operators is **the app's own dashboard**
+at `https://<vm-ip>/`. The CLI commands above are for the VM operator
+verifying the platform itself is healthy.
+
+**Verify auto-restart works** after the initial deploy - reboot the VM
+and confirm the stack comes back without intervention:
+
+```bash
+sudo reboot  # restart the VM to verify the stack auto-starts on boot
+# Wait 60 seconds, SSH back in:
+docker compose ps  # All three containers should show "Up", postgres + plexus "(healthy)"
+```
+
+### Log Rotation
+
+Docker's default JSON log driver keeps logs forever, which over months
+will fill `/var/lib/docker`. The bundled `docker-compose.yml` caps each
+container's logs at 250 MB total (50 MB per file × 5 files). If you
+want different limits, edit the `logging:` block under each service:
+
+```yaml
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "50m"   # Per file
+        max-file: "5"     # How many rotated files to keep
+```
+
+Apply changes with `docker compose up -d` (no `--build` needed -
+logging config is metadata, not part of the image).
+
+### Update to Latest Code
+
+```bash
+cd /opt/plexus  # enter install directory
+bash deploy/upgrade.sh  # snapshot DB, fast-forward current branch, rebuild, restart, wait for /api/health
+```
+
+`upgrade.sh` records the previous commit under `state/.upgrade-previous` and
+keeps the last 10 pre-upgrade database dumps under `state/backups/upgrades/`.
+Other forms:
+
+```bash
+bash deploy/upgrade.sh --ref v1.2.3                 # pin to a tag, branch, or commit
+bash deploy/upgrade.sh --image ghcr.io/org/plexus:v1.2.3  # run a registry image (no local build)
+bash deploy/upgrade.sh --dry-run                    # print the plan only
+bash deploy/upgrade.sh --rollback                   # return to the previous commit / image
+```
+
+`--image` writes `PLEXUS_IMAGE=<tag>` into `.env`, which compose reads for
+the service's `image:`; later `docker compose up -d` / `restart` keep using
+that image. Running the default git mode again clears it and goes back to
+the local build. Plain `git pull && docker compose up -d --build` still
+works, it just skips the snapshot and rollback bookkeeping.
+
+The base images in `Dockerfile` and the `postgres` and `nginx` images in
+`docker-compose.yml` are pinned by digest (`name:tag@sha256:...`, the
+multi-arch index digest), and nginx names a version instead of the floating
+`alpine` tag. An upgrade that moves a pin pulls the new image on the next
+`docker compose up -d`; a re-pushed tag upstream changes nothing until the
+pin in the repository changes. Dependabot proposes the digest bumps. To run a
+different image, put the change in a `docker-compose.override.yml` rather
+than editing the pinned line.
+
+`--rollback` restores the code or image only. If the failed version already
+applied schema migrations, restore its pre-upgrade `pg_dump` into a fresh
+database before rolling back (use your `POSTGRES_USER` / `POSTGRES_DB` in
+place of `plexus`):
+
+```bash
+docker compose stop plexus
+docker compose exec -T postgres dropdb -U plexus plexus
+docker compose exec -T postgres createdb -U plexus -O plexus plexus
+gunzip -c state/backups/upgrades/db-YYYYMMDD-HHMMSS.sql.gz \
+    | docker compose exec -T postgres psql -U plexus -d plexus
+bash deploy/upgrade.sh --rollback
+```
+
+`upgrade.sh` refuses to run while `.env` sets `APP_DB_ENGINE` to anything but
+`postgres`: migrate a legacy SQLite install first (see
+[docs/database-backends.md](Database-Backends)).
+
+**Upgrading an install made before the proxy and first-login hardening:**
+
+- `.env` is never rewritten by an upgrade. Older versions of `setup.sh` wrote
+  a shared, well-known value into `PLEXUS_INITIAL_ADMIN_PASSWORD`. It is
+  ignored once an admin exists, but `PLEXUS_FORCE_ADMIN_PASSWORD_RESET=true`
+  or a wiped database would reset `admin` to it. Replace it with a random
+  value (`python3 -c "import secrets; print(secrets.token_urlsafe(16))"`) or
+  clear it.
+- The containers move to a new internal network, `plexus`, with a pinned
+  subnet (see "Client addresses and the proxy"). The old `<project>_default`
+  network is left unused; `docker network prune` removes it.
+- Request bodies are limited to 10 MB outside the upload routes (see
+  "Request size limits"). If you changed `deploy/nginx.conf` locally, merge
+  the new `location` blocks and `X-Forwarded-For $remote_addr` lines into
+  your copy.
+
+### Server API token
+
+New installs leave `APP_API_TOKEN` empty: the static token is off. It is an
+admin-equivalent secret, and a request that carries it (`X-API-Token` or
+`Authorization: Bearer`) skips the CSRF check, the per-IP API rate limit
+and the session limits. Enable it only for automation or a federation peer:
+
+```bash
+# New install: let setup generate one
+sudo PLEXUS_ENABLE_API_TOKEN=true bash deploy/bootstrap.sh   # or: bash deploy/setup.sh --with-api-token
+# Existing install: set it by hand, then recreate the container
+python3 -c "import secrets; print(secrets.token_urlsafe(48))"   # paste as APP_API_TOKEN= in .env
+docker compose up -d
+```
+
+Installs set up before this default changed keep the token in their `.env`.
+To turn it off, clear the `APP_API_TOKEN=` line and run `docker compose up -d`
+(federation peers that sign in with it then stop working).
+
+### Update from the web UI
+
+**Settings → System** checks the configured channel and, when a newer
+version exists, offers **Install <version>**. The click runs the same
+`upgrade.sh` as above (DB snapshot, health gate, rollback record) on the
+host; the app container never gets the Docker socket.
+
+How it works:
+
+1. The app writes `state/updates/request.json` (bind-mounted into the
+   container at `/app/state/updates`). It only accepts the exact version
+   the last check reported, and refuses while another request is queued or
+   running.
+2. `plexus-updater.path` (systemd, `PathExists=`) starts
+   `plexus-updater.service`, which runs `deploy/plexus-updater.sh` as root.
+3. The updater claims the request: `state/updates` must resolve to
+   `<install>/state/updates`, and `request.json` must be a regular file
+   with one link, opened with `O_NOFOLLOW`, at most 64 KiB. A symlink,
+   directory, FIFO or device there is removed unread and the request
+   fails as rejected. The request is copied to
+   `state/update-status/request.inprogress.json`, validated, and
+   `deploy/upgrade.sh` runs as the owner of the install directory (the
+   account `bootstrap.sh` set up, in the `docker` group).
+4. Everything the updater writes goes to `state/update-status/`, a
+   root-owned (0755) directory the container mounts read-only at
+   `/app/state/update-status`: output to `upgrade.log`, the outcome to
+   `result.json`, and the rollback target from `state/.upgrade-previous`
+   in `rollback.json`, which enables **Roll back to previous** in the UI.
+   The container can write only `state/updates`, which a root process
+   never writes into, so it cannot point a root write at a file of its
+   choosing.
+
+| Channel | Check | Install runs |
+|---|---|---|
+| `release` | latest GitHub release | `upgrade.sh --image <image repo>:<tag>` |
+| `edge` | head of the tracked branch vs. the running build's SHA | `upgrade.sh --image <image repo>:edge` (built by CI on every green push to `main`) |
+| `git` | `git fetch` of the tracked branch | `upgrade.sh --ref <branch>` (local `docker compose build`) |
+| `disabled` | nothing | nothing (manual `upgrade.sh` only) |
+
+`bootstrap.sh` installs the units, creates `state/updates/` (owned by the
+container user) and `state/update-status/` (root, 0755), touches
+`state/update-status/.agent-installed` (the UI disables **Install** without
+it) and adds `PLEXUS_UPDATE_IMAGE_REPO=ghcr.io/rickeynet/plexus` to `.env`.
+The updater only pulls images under that repository: change it there (and
+the **Image repository** field in the UI) to use a mirror.
+
+The service unit is sandboxed with `NoNewPrivileges`, `PrivateTmp`,
+`ProtectSystem=full` (read-only `/usr`, `/boot`, `/etc`),
+`ProtectHome=read-only` with `ReadWritePaths=` the install directory and
+the install owner's home (git and `~/.docker`), and the kernel, clock,
+cgroup, namespace and SUID restrictions. It still runs as root: it needs
+`runuser` to switch to the install owner, and the Docker daemon (outside
+the sandbox) does the image work.
+
+**Upgrading an existing install.** Installs set up before the split into
+`state/updates` and `state/update-status` keep working without action: the
+app reads a status file from the old place until the new updater has run,
+and the first update it runs creates `state/update-status/`, writes there
+and removes the old status files from `state/updates/`. To get the hardened
+unit and the read-only mount, re-run `sudo bash deploy/bootstrap.sh` (it
+re-installs the units with the new options and creates
+`state/update-status/` as root), then `docker compose up -d` so the
+container picks up the new mount. If the install directory or the owner's
+home is not where bootstrap assumed, check `ReadWritePaths=` in
+`/etc/systemd/system/plexus-updater.service`.
+
+```bash
+systemctl status plexus-updater.path          # watcher active?
+journalctl -u plexus-updater.service -n 50    # last runs
+cat state/update-status/result.json           # last outcome
+```
+
+To turn in-app installs off, set the channel to **Disabled**, or on the
+host run `sudo systemctl disable --now plexus-updater.path` and
+`sudo rm -f state/update-status/.agent-installed state/updates/.agent-installed`. If the host rebooted mid-upgrade and
+the UI is stuck on *running*, run `sudo systemctl start
+plexus-updater.service`: it marks the interrupted request failed and
+unblocks the UI.
+
+### View Logs
+
+See **Status & Monitoring** above. Quick reference:
+
+```bash
+docker compose logs -f plexus  # follow app logs
+docker compose logs --tail 100 plexus  # last 100 lines, then exit
+docker compose logs -f  # all services together
+```
+
+### Restart Services
+
+```bash
+# Restart app only (no downtime for DB)
+docker compose restart plexus
+
+# Restart everything
+docker compose restart
+```
+
+### Stop and Start
+
+```bash
+# Stop all containers (data preserved)
+docker compose down
+
+# Start again
+docker compose up -d
+```
+
+### Backups
+
+A backup script is provided at `deploy/backup.sh`. It dumps PostgreSQL **and**
+archives the `plexus-db` state volume, which holds `netcontrol.key` (the AES-256-GCM
+key for stored device credentials) and `session.key`. **Losing
+`netcontrol.key` permanently breaks decryption of every stored credential**
+and of the raw `config.xml` of OPNsense config backups (their masked text
+stays readable), so do not back up the database alone.
+
+Run on demand:
+
+```bash
+bash deploy/backup.sh  # dump postgres + archive state volume to default location
+# Override destination or retention:
+BACKUP_DEST=/mnt/nas/plexus RETENTION_DAYS=60 bash deploy/backup.sh  # write to NAS, keep 60 days instead of 30
+```
+
+Schedule nightly via cron:
+
+```bash
+sudo install -m 0644 deploy/plexus.cron /etc/cron.d/plexus  # install nightly backup as a system cron job
+```
+
+By default this writes `/var/backups/plexus/db-YYYYMMDD-HHMMSS.sql.gz` and
+`state-YYYYMMDD-HHMMSS.tar.gz`, prunes files older than 30 days, and logs to
+`/var/log/plexus-backup.log`. Push these files off-box (rsync, S3, etc.) - a
+local-only backup will not survive a VM loss.
+
+Manual ad-hoc dump (no state volume):
+
+```bash
+docker exec plexus-postgres pg_dump -U plexus plexus > backup_$(date +%Y%m%d).sql  # quick SQL-only dump (no state volume - incomplete on its own)
+```
+
+### Restore
+
+```bash
+# 1. Stop the app (leave postgres running)
+docker compose stop plexus
+
+# 2. Restore the database
+gunzip -c /var/backups/plexus/db-YYYYMMDD-HHMMSS.sql.gz \
+    | docker exec -i plexus-postgres psql -U plexus plexus
+
+# 3. Restore the state volume (encryption + session keys).
+#    Replace 'plexus' in the volume name with your compose project name.
+docker run --rm \
+    -v plexus_plexus-db:/dest \
+    -v /var/backups/plexus:/src:ro \
+    alpine sh -c 'cd /dest && tar xzf /src/state-YYYYMMDD-HHMMSS.tar.gz'
+
+# 4. Start the app
+docker compose start plexus
+```
+
+### Full Reset (wipes all data)
+
+```bash
+docker compose down -v  # stop containers and DELETE all volumes (data loss!)
+docker compose up -d  # rebuild fresh stack from scratch
+```
+
+### Complete Uninstall (Ubuntu - wipes Docker, Plexus, and all data)
+
+Use this when you want to test `deploy/bootstrap.sh` against a clean
+Ubuntu box, or fully remove Plexus and Docker from a host. **Destructive
+- removes containers, volumes, Docker engine, and the cloned repo.**
+
+```bash
+# 1. Stop and remove all Plexus containers + volumes
+cd /opt/plexus 2>/dev/null && sudo docker compose down -v --remove-orphans || true
+
+# 2. Wipe any remaining Docker state (containers, images, volumes, networks)
+sudo docker system prune -a --volumes -f || true
+
+# 3. Stop Docker and uninstall packages
+sudo systemctl stop docker.socket docker.service || true
+sudo apt-get purge -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+sudo apt-get autoremove -y --purge
+
+# 4. Remove Docker's data dir, apt repo, and GPG key
+sudo rm -rf /var/lib/docker /var/lib/containerd /etc/docker
+sudo rm -f /etc/apt/sources.list.d/docker.list /etc/apt/keyrings/docker.asc
+
+# 5. Remove the update agent units and the cloned repo
+sudo systemctl disable --now plexus-updater.path 2>/dev/null || true
+sudo rm -f /etc/systemd/system/plexus-updater.path /etc/systemd/system/plexus-updater.service
+sudo systemctl daemon-reload
+sudo rm -rf /opt/plexus
+
+# 6. Drop user from docker group (group itself stays - harmless)
+sudo gpasswd -d "$USER" docker 2>/dev/null || true
+
+# 7. Verify clean
+command -v docker && echo "DOCKER STILL PRESENT" || echo "Docker removed."
+ls /opt/plexus 2>/dev/null && echo "REPO STILL PRESENT" || echo "Repo removed."
+```
+
+After this, the box is back to a stock Ubuntu state. Re-run
+`deploy/bootstrap.sh` (or the manual Steps 1–7) to deploy fresh.
+
+## Troubleshooting
+
+### Image build fails with `SSL routines::certificate verify failed`
+
+```
+Err:1 https://deb.debian.org/debian trixie InRelease
+  SSL connection failed: error:0A000086:SSL routines::certificate verify failed
+E: Unable to locate package libldap2-dev
+```
+
+The build host is behind a TLS-inspecting proxy (Cato, Zscaler, Netskope,
+...) that re-signs outbound HTTPS with its own CA. The host trusts that CA,
+the build containers do not, so `apt-get`, the Pyodide download from GitHub
+and, depending on the proxy's rules, `npm ci` and `pip install` fail. Confirm
+with:
+
+```bash
+docker run --rm python:3.14-slim sh -c \
+  "echo | openssl s_client -connect deb.debian.org:443 2>/dev/null | openssl x509 -noout -issuer"
+# issuer=CN=Cato-Networks-Server-...   <- a proxy CA instead of a public one
+```
+
+Export the proxy's root CA from the host's trust store as PEM and put it in
+`deploy/build-ca/` as a `*.crt` file (see `deploy/build-ca/README.txt` for
+the export commands), then rebuild. Every build stage trusts the
+certificates in that directory; git ignores them, so they stay on the host.
+
+### `apt` sits on "Waiting for cache lock ... held by process NNNN (unattended-upgr)"
+
+Not hung. A fresh Ubuntu starts `unattended-upgrades` a minute or two after
+first boot and it holds the dpkg lock while it applies security updates,
+which can take 10+ minutes on a new install. `bootstrap.sh` waits for it
+automatically (up to 15 minutes). If you are running `apt` by hand, either
+wait it out or stop the background run cleanly - never `kill -9` apt/dpkg:
+
+```bash
+sudo systemctl stop unattended-upgrades  # finishes the current package, then stops
+sudo dpkg --configure -a                 # complete anything left half-configured
+sudo apt upgrade
+```
+
+A full-screen pink dialog ("Pending kernel upgrade" / "Which services should
+be restarted?") is `needrestart`, not an error - Tab to `<Ok>`, Enter.
+
+### App won't start
+
+```bash
+# Check logs for errors
+docker compose logs plexus | tail -50
+
+# Check if postgres is healthy
+docker compose ps postgres
+
+# Manually test DB connection
+docker exec plexus-app python -c "
+import asyncio, routes.database as db
+async def check():
+    d = await db.get_db()
+    print('DB OK')
+    await d.close()
+asyncio.run(check())
+"
+```
+
+### Can't reach the web UI
+
+```bash
+# Check nginx is running
+docker compose ps nginx
+
+# Check cert files inside nginx container
+docker exec plexus-nginx ls -la /etc/nginx/certs/
+
+# Test directly bypassing nginx
+curl http://localhost:8080/api/health
+```
+
+### LDAP login not working
+
+```bash
+# Check app logs for LDAP errors
+docker compose logs plexus | grep -i ldap
+
+# Common issues:
+# - Wrong bind DN format (must be full DN, not just username)
+# - Service account doesn't have search permissions
+# - Base DN doesn't match your AD structure
+# - Port 636 requires "Use SSL" checked
+# - Firewall blocking VM -> domain controller on port 389/636
+```
+
+### NetFlow not receiving data
+
+```bash
+# Check collector is started (must be enabled via API or UI after startup)
+curl -k https://localhost/api/flows/status
+
+# Start the collector if not running
+curl -k -X POST https://localhost/api/admin/flows/start?port=2055
+
+# Check UDP port is listening
+ss -ulnp | grep 2055
+
+# Verify switch can reach this VM on UDP 2055
+# On the switch: show flow exporter PLEXUS-EXPORT statistics
+```
+
+## Persistent state (Docker)
+
+The compose file mounts:
+
+- `plexus-db` volume at `/app/state` - the AES-256-GCM key (`netcontrol.key`),
+  the session signing key (`session.key`) and uploaded floor plans
+  (`floor_plans/`). **Back this up.** Losing the key file means every stored
+  credential is unrecoverable.
+- `./software_images` (bind mount) at `/app/state/software_images` - uploaded
+  software images.
+- `./state/updates` (bind mount) at `/app/state/updates` - where the app
+  queues in-app update requests (see *Update from the web UI*).
+- `./state/update-status` (bind mount, read-only, root-owned) at
+  `/app/state/update-status` - the host updater's result, log and rollback
+  target.
+- `./certs` (bind mount, read-only) at `/app/certs` - TLS certificates.
+- `plexus-postgres` volume - the PostgreSQL data directory (the database
+  itself).
+
+## Cloud Visibility (AWS / Azure / GCP)
+
+The Cloud Visibility feature (topology discovery, flow-log pulls, traffic
+metrics) and the AWS layer of the topology map need the provider SDKs,
+which are **not** in `requirements.txt`. The compose stack
+(`bootstrap.sh`, `upgrade.sh`, the air-gap bundle) builds with
+`INSTALL_CLOUD_SDKS=true` by default, so they are present there; set
+`INSTALL_CLOUD_SDKS=false` in `.env` for a smaller image. The published
+edge and release images are built with them. With the SDKs the image
+installs `requirements-cloud-lock.txt` (hashed, `--require-hashes`: the base
+requirements plus the SDKs, at the same versions as `requirements-lock.txt`
+except where an SDK needs another); CI audits it with pip-audit and
+publishes its SBOM as `sbom-cloud.cdx.json`. For a bare-metal install:
+
+```bash
+pip install --require-hashes -r requirements-cloud-lock.txt
+# or a manual Docker build:
+docker build --build-arg INSTALL_CLOUD_SDKS=true .
+```
+
+Without the SDKs, account validation reports `unavailable` and the pullers
+return `<sdk>_not_installed`; nothing silently pretends to work.
+
+## Pyodide runtime for the Topology HTML export
+
+The Topology page's HTML export carries the path tracer, so the file traces
+any two subnets or addresses offline (see
+[docs/path-trace.md](Path-Trace#tracing-inside-the-html-export)).
+It runs on [Pyodide](https://pyodide.org) (CPython compiled to WebAssembly),
+which is vendored, not committed: `scripts/fetch_pyodide.py` downloads the
+pinned release over HTTPS, checks its SHA-256 and extracts the files the
+export needs into `netcontrol/static/vendor/pyodide/`, with the Pyodide
+`LICENSE` (MPL-2.0) next to them. It uses the standard library only and does
+nothing when the pinned version is already there.
+
+- **Docker:** the image build runs it (build arg `INCLUDE_PYODIDE`, default
+  `true`; `INCLUDE_PYODIDE=false` in `.env`, or
+  `docker build --build-arg INCLUDE_PYODIDE=false .`, leaves it out). A vendor
+  directory already in the build context with the pinned version is used as
+  is.
+- **From source:** run `python scripts/fetch_pyodide.py` once.
+- **Air-gapped:** the target cannot download it. The air-gap bundle is built
+  on a connected machine, so its image already carries the runtime; for a
+  source install, run the script on a connected machine and copy
+  `netcontrol/static/vendor/pyodide/` to the same path on the target (or
+  anywhere, with `PLEXUS_PYODIDE_DIR` pointing to it).
+
+Without the runtime, exports are made without the tracer: they carry only
+the traces Plexus runs for the path open when the export is made, as before.
+The tracer adds about 9 MB plus the compressed trace inputs to each export;
+`engine=0` on `/api/topology/export.html` leaves it out. The inputs are the
+complete collected configuration of every source on the map, so handle an
+export like the collected data itself.
+
+### Credentials
+
+- Prefer **keyless auth**: on AWS use an instance profile or `role_arn`
+  (+ optional `external_id`) in the account's auth config; on Azure,
+  DefaultAzureCredential / managed identity is used when no client secret
+  is provided; on GCP, Application Default Credentials are used when no
+  service-account JSON is given. No secret at rest at all.
+- Stored auth configs are AES-256-GCM encrypted and **write-only** — the
+  API never returns them. Editing an account with a blank auth-config field
+  keeps the stored credentials; pass `clear_auth_config: true` to wipe.
+- Keep the encryption key (`APP_ENCRYPTION_KEY_FILE`) on a separate secret
+  mount from the DB volume; co-locating them defeats at-rest encryption.
+- Grant read-only IAM: AWS `ec2:Describe*`, `directconnect:Describe*`,
+  `logs:StartQuery/GetQueryResults/StopQuery`, `cloudwatch:GetMetricData`,
+  `sts:GetCallerIdentity`, plus, optionally, the read calls of the services
+  whose endpoints the map lists (FSx, RDS, load balancers, EFS, ElastiCache,
+  OpenSearch, MSK, Redshift; see the permissions table and minimal policy in
+  `docs/aws-topology.md`); Azure `Reader` on the subscription +
+  `Storage Blob Data Reader` on the NSG flow-log storage account +
+  `Monitoring Reader`; GCP `roles/compute.networkViewer`,
+  `roles/logging.viewer`, `roles/monitoring.viewer`.
+
+### Scheduling and scale
+
+All three sync loops (flow, traffic metrics, topology discovery) run
+inside the single app process with no leader election. **Do not run
+multiple replicas/workers** with cloud sync enabled — every replica would
+pull and ingest independently. Config changes made via the API propagate
+to the running loops in the same process only.
+
+### Cost expectations
+
+- Flow pulls use CloudWatch Logs Insights, billed per GB scanned per
+  query. At the default 300s interval that is 288 queries/day/region —
+  scope `log_group_name` narrowly and prefer longer intervals on busy log
+  groups. (An S3-based flow-log path is not yet implemented; S3 delivery
+  is roughly half the CloudWatch ingestion price if cost becomes an issue.)
+- Traffic metrics use batched `GetMetricData` (up to 500 series per call),
+  so API-call cost stays low even with hundreds of `resource_ids`.
+- Topology discovery uses free describe/list APIs; the scheduled refresh
+  (`PUT /api/cloud/discovery-sync/config`, default hourly when enabled)
+  costs nothing on the provider side.
+- Local growth is bounded: cloud flow records share the NetFlow 48h
+  retention (pruned by the cloud loop itself) and cloud traffic metrics
+  default to 7-day retention. See DATA_RETENTION.md.
+
+## Process supervision (non-Docker)
+
+When running directly from a venv on a server, supervise the process with
+`systemd` so it restarts on crash. A minimal unit:
+
+```ini
+[Unit]
+Description=Plexus Network Automation Hub
+After=network.target
+
+[Service]
+Type=simple
+User=plexus
+WorkingDirectory=/opt/plexus
+EnvironmentFile=/opt/plexus/.env
+ExecStart=/opt/plexus/.venv/bin/python templates/run.py --host 0.0.0.0 --port 8080
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+```
+
+The flow collector runs inside the same process - there's no separate
+daemon to supervise.

@@ -1,0 +1,897 @@
+<!-- Generated from docs/meraki-topology.md by tools/build_wiki.py. Edit that file, not this page. -->
+
+# Meraki in the Topology Map - Usage Guide
+
+The Topology page (**Network → Topology**) can include Cisco Meraki
+organizations alongside the devices Plexus discovers itself. Meraki sites,
+devices, WAN uplinks and VPN tunnels appear on the same map, are covered by
+the same search box, and are included in the HTML export.
+
+- Permission: the `topology` feature to view, `topology.write` to collect or
+  delete snapshots, admin to manage organizations and API keys
+- API: `/api/sources/*`, `/api/topology/search/deep`, `/api/topology/export.html`
+
+A Cato Networks account is added from the same dialog and shares the map,
+search, Path Mode and export; see [cato-topology.md](Cato-Topology), as is
+a Cisco FMC and the FTDs it manages (interfaces, routing, NAT, access
+control, site-to-site and remote access VPN); see
+[fmc-topology.md](Cisco-FMC-Topology), and a Palo Alto Panorama and the
+firewalls it manages (interfaces, zones, routing, IPsec and GlobalProtect,
+security and NAT rules); see [panorama-topology.md](Panorama-Topology),
+and an Appgate SDP collective (its sites, Gateways, Controllers, the users
+connected with the Appgate Client and the entitlements each Gateway grants
+them); see [appgate-topology.md](Appgate-SDP-Topology), and an OPNsense
+firewall (its interfaces, gateways, IPsec, WireGuard and OpenVPN tunnels,
+firmware and security audit, and its config.xml as a configuration backup);
+see [opnsense-topology.md](OPNsense-Topology).
+AWS accounts, Azure subscriptions and
+GCP projects discovered by Cloud Visibility join the map as well; see
+[aws-topology.md](AWS-Topology), [azure-topology.md](Azure-Topology) and
+[gcp-topology.md](GCP-Topology).
+
+A registered organization can also be audited by the Compliance page against
+the Meraki equivalents of DHCP snooping, port security, BPDU guard and the
+other hardening controls; see [meraki-compliance.md](Meraki-Compliance).
+
+## Quick start
+
+1. Open **Network → Topology** and click **Sources** in the toolbar. The
+   dialog lists everything that feeds the map (Meraki organizations, Cato
+   accounts, Cisco FMCs, Palo Alto Panoramas, Appgate SDP collectives, OPNsense
+   firewalls, AWS accounts, neighbor discovery of the inventory, and **All other devices
+   (SSH)**, which reads every inventory device the integrations do not
+   cover: its route table and running configuration for the
+   [path trace](Path-Trace#inventory-devices-and-configuration-backups)
+   and its VLAN, port, CDP/LLDP neighbor and MAC tables) with its last
+   collection; **Collect All** refreshes every source in one click. The
+   phones, servers and cameras a switch's CDP/LLDP finds on its access ports
+   stay off the map until **View → End Devices** is ticked.
+2. **Preview without a key.** Click **Load Sample**, then **Meraki**. A demo
+   organization is added to the map so you can see the result before
+   connecting anything. Delete it from the same dialog when you are done.
+3. **Add your organization.** Click **Add Source**, then **Meraki Organization**, and enter a name and
+   a Meraki Dashboard API key. Leave *Organization ID* blank if the key can see
+   only one organization; otherwise click **Test Key** afterwards to list the
+   organization IDs the key can see, and enter the one you want.
+   Adding goes on by itself to checking the credentials, the first collection
+   and an offer to import the devices into the inventory; see
+   [After adding a source](#after-adding-a-source).
+4. **Collect.** Click **Collect Now**. Progress is shown while Plexus
+   collects; when it finishes the map updates.
+5. **Share.** Click **Export** in the toolbar, then **HTML map (download)** to
+   download the whole map as one file, or **Open HTML map** to view it in a
+   new tab.
+
+Collection runs when you click **Collect Now**, and on a schedule (hourly by
+default, see [Scheduled collection](#scheduled-collection)). The map shows the
+most recent collection for each organization until you run another.
+
+### API key
+
+A **read-only** organization administrator key is sufficient. Plexus issues
+only `GET` requests and never changes Meraki configuration. The key is stored
+encrypted and is never returned by the API or shown in the UI again.
+
+Regional clouds are supported through the *API base URL* field
+(`api.meraki.com`, `api.meraki.cn`, `api.meraki.in`, `api.meraki.ca`,
+`api.gov-meraki.com`). Other hosts are rejected, and redirects are followed
+only within the same Meraki domain, so the key cannot be sent elsewhere.
+The base URL also passes the
+[outbound address check](Event-Webhooks#outbound-address-check) when it is
+saved and when a collection connects: a name that does not resolve from
+the Plexus server is refused (list it in `APP_SSRF_ALLOW` when only a
+proxy resolves it).
+
+## On the map
+
+Meraki data appears when the group filter is **All groups** (Meraki devices
+belong to no inventory group).
+
+- The map opens in the **Tidy tree** layout, top to bottom. Each source is
+  a region of its own, framed and titled, side by side from left to right: the
+  inventory, then Meraki, Cato, Cisco FMC, Palo Alto Panorama, Appgate SDP, OPNsense, AWS, Azure and GCP. Links between
+  sources are still drawn, but they do not pull a device into another
+  source's region, and they go around the sources rather than through them:
+  up from each end, around the other sites' boxes and devices, to a lane
+  over the tops of the regions, then across and down (a vSocket to its VPC,
+  for example). Links whose stretches overlap get lanes of their own, the
+  shorter one lower; click one for its details as usual. One exception: an
+  inventory device whose linked neighbours in integration sites are all in
+  the same site (a switch cabled only to a Meraki site's switch, and the
+  unmatched neighbours hanging off it) is drawn inside that site's box; it
+  stays an inventory device for the source filter, legend and details. One
+  linked to two sites stays in the inventory region. Within a source each connected network is a tree growing
+  down from its busiest gateway (for a hub-and-spoke VPN, the hub; for Cato,
+  the backbone, then the PoPs), following cables first and VPN tunnels only
+  to reach other sites. Every device gets its own spot, so nothing overlaps
+  and nothing needs arranging. A device with no links (dormant, offline, or
+  a sensor the API reports no neighbour for) is drawn in a small grid under
+  its site's gateway, inside the site's box, after the gateway's other
+  devices; only devices whose whole site has no links (and inventory
+  devices in no group) are listed in a grid under the trees. An appliance's WAN uplinks (and a VPC's internet gateway) are
+  drawn in a row just above it. Eight or more devices of one site with
+  nothing below them (access points on a switch, remote users on a PoP) are
+  drawn as a grid under their parent. A device's links to the sites hanging
+  off it (a VPN hub's spokes, a VPC's peers, the Cato backbone's PoPs) are
+  drawn as a comb: down from the device to a bar above the row of sites and
+  a straight drop into each (beside a site's WAN uplinks, not through them).
+  When the sites wrap onto several rows, a trunk down the left of the block
+  carries the bar to each lower row, so no link runs through another site's
+  box. The device sits in the middle of its spokes, over its own devices.
+  The other layouts (physics, circular,
+  hierarchical) remain in the layout menu. A node you dragged stays where
+  you put it; **Reset Positions** puts every node back in the tree.
+- **Large maps.** When a device's children would make one very wide row
+  (hundreds of sites behind a VPN hub), they wrap onto several rows under
+  it, in site name order, so the hub stays on top. The Cato PoPs are the
+  exception: they stay in one row under the Cato Cloud, on one comb. With more than
+  300 VPN tunnels, tunnels are not all drawn at once: click a device to see
+  its tunnels, or turn on **VPN Tunnels** in the toolbar to draw them all.
+  The links from the Cato Cloud to its PoPs are always drawn and are not
+  counted, so the Cato backbone stays visible.
+  Above roughly 600 devices the map also drops the glow behind nodes and
+  links and the hover highlight, which keeps it responsive; links stay
+  drawn while you pan or zoom.
+  The HTML export follows the same rule: tunnels run over the site boxes
+  and LAN links but under the devices, and past 300 of them only the selected site's tunnels are drawn,
+  highlighted (selecting any device selects its site's tunnels;
+  **Layers > All tunnels at once** draws every one).
+- Each Meraki network is framed as a labelled site box. A device with
+  links into other sites (a VPN hub, a VPC peered with others) sits over
+  the devices of its own site, which are drawn in the middle of the sites
+  hanging off it, so its box stays clear of them. A site whose devices the tree
+  places in more than one spot (two networks of the site not linked to each
+  other) gets a box in each spot, with the same title. Devices with no links
+  do not split a site: they are drawn under its gateway, in its box (the
+  unlinked customer gateways of the **AWS transit and VPN** box sit under
+  its transit gateway). A box that would still enclose another site's
+  devices is left out. A site title that would run into the next site's box
+  (a long name over a narrow box, such as a VPC that was not collected) is
+  shortened with an ellipsis; the full name is in the tooltip and the
+  details panel. The HTML export follows, combs and titles included.
+- You can still drag a node to pin it; right-click returns it to its place
+  in the tree, and **Reset Positions** returns the whole map to the tidy
+  arrangement.
+- Meraki devices are green. A red border means offline, amber means alerting.
+- **Path Mode** (toolbar) shows how devices or sites reach one another:
+  click two or more devices on the map, or type a site name into **Add a
+  site** (the site's appliance stands for it). Every pair is traced, up to
+  six picks; the path is highlighted and listed hop by hop. It is the
+  shortest way over the cables, uplinks and VPN tunnels that are up, with
+  AutoVPN preferred over non-Meraki IPsec. The path drawn shows how the
+  ends are joined, not the route each device picks. Between two subnets or
+  addresses the route each device picks is traced as well; see the next
+  point.
+  The HTML export has the same tool under **Path**: click sites in the
+  list or on the map. Between two subnets or addresses it traces the flow
+  itself, offline, when it carries the path tracer (see *HTML export*).
+- Path picks can also be **subnets**: choose one in **Add a subnet or IP
+  address**, or type an address or network and press Enter (the most
+  specific collected subnet containing it is used; if several sites have
+  it, pick from the list). A subnet stands for the device that owns it -
+  the site's appliance, the primary of a warm-spare pair (VLANs, single
+  LAN, static routes, and the local
+  networks it advertises into AutoVPN that are none of these, such as
+  those an MX in VPN concentrator mode is given on its Site-to-site VPN
+  page), the L3 switch holding its SVI, or the non-Meraki VPN peer it
+  sits behind. Two subnets
+  of one device are reported as routed locally. A warning is shown when
+  the tunnels on the path will not carry a subnet: it is not enabled for
+  VPN at its site, or it is behind a non-Meraki peer the other site has
+  no tunnel of its own to. The subnet list comes from the latest
+  collection (`GET /api/sources/subnets`); IPv4 only when typing.
+- **Path trace.** Between two subnets or addresses the server traces the
+  flow hop by hop across every device on the map, for the request and for
+  the replies. Under the leg it lists each hop in order with the policies,
+  ACLs, security groups, NAT rules and routes the device applies: on a
+  Meraki appliance the Layer 3, inbound and site-to-site VPN firewall
+  rules, 1:1, port forwarding and 1:Many NAT, and the static and AutoVPN
+  routes; on a switch its ACL and SVI routes. Layer 7 rules and group
+  policies are not collected: each hop notes them, and the summary lists
+  them as not checked. The **Traffic** box takes
+  `tcp/443`, `udp/53`, `icmp` or nothing for any traffic. **Reverse**
+  traces the same traffic opened from the other end, and an **Asymmetric
+  routing** line says whether the replies take the same hops back. The map
+  highlights the hops of the trace instead of the drawn path. A leg
+  between a subnet and a device says which end to add as a subnet. See
+  [path-trace.md](Path-Trace).
+- **Reachability** (a tab of **Network Tools**, `/network-tools/reachability`)
+  traces one destination and traffic from many source networks at once,
+  for example which user VLANs cannot reach a file server on `tcp/445`.
+  Filter the sources by kind, VLAN id, name, exclusions (voice, guest...),
+  site, address range and VPN participation; the results count each
+  verdict, group by site, open any row's full trace and download as CSV.
+  See [path-trace.md](Path-Trace#reachability-sweep).
+- VPN tunnels are purple dashed lines (dotted for non-Meraki IPsec peers),
+  WAN uplinks are blue. A tunnel or uplink Meraki reports as down is red.
+- **Device tabs.** Clicking a Meraki device opens its details, one tab per
+  category of collected data: **Device** (summary), **Interfaces**
+  (switch/appliance ports, WAN uplinks, SVIs, neighbors), **VLANs** (the
+  site's VLANs plus a per-VLAN summary of the switch's ports), **MAC/ARP**
+  (clients - MAC, IP, VLAN, port, SSID - seen on that device in the day
+  before the collection; an appliance also lists every client of its site),
+  **Routing**, **VPN**, **Firewall**, **Switching** and **Wireless**. A tab
+  appears only when something was collected for it, so an access point shows
+  fewer tabs than a security appliance. **Config**, **Errors** and **Audit**
+  are not shown for Meraki-only devices - Plexus has no CLI configuration or
+  SNMP data for them, and adding a Meraki device to the inventory does not
+  change that. Client MACs and IPs are searchable from the toolbar search
+  box.
+- **One device, one node.** A Meraki device or LLDP/CDP neighbor that is also
+  a Plexus inventory host is drawn once, as the inventory host, and gains
+  the Meraki tabs (a tab both sources fill, such as **Interfaces**, shows the
+  inventory data first and the Meraki data under it). This is what joins a
+  Meraki site to the rest of the map.
+  A Meraki device that is added to the inventory keeps its look: its icon,
+  the integration colour, the red or amber border when the Dashboard reports
+  it offline or alerting, its place in its site and the position it was
+  pinned at. A host of a vendor with a colour of its own (a Cisco or Fortinet
+  driver, for example) keeps that colour, and a role set on the host decides
+  the icon. The tooltip shows what the source says of it (kind, status, site)
+  with the host's type and group.
+  Matching is by serial number, then IP address (including interface
+  aliases), then hostname for neighbors. A neighbor that matches nothing
+  stays with its own site, even when another site reports a neighbor of the
+  same name ("Unknown neighbor", a phone model).
+- Where Plexus and Meraki both report the same link, the Plexus-discovered
+  link is shown, since it carries utilization and spanning-tree state.
+- The source selector narrows the map: **All sources**, **Inventory only**,
+  **All integrations** (every Meraki, Cato, Cisco FMC and AWS device), or
+  one integration alone (**Meraki only**, **Cato only**, **Cisco FMC only**,
+  **AWS only**; only the integrations on the map are offered). A single
+  integration keeps its own devices and the links between them; a link to
+  another integration (a Cato or Meraki VPN to an AWS gateway, an FTD's
+  **Managed by FMC** link to an FMC in another box) is hidden with the other
+  side. An inventory host matched to an integration's device counts as that
+  integration.
+
+### Device details
+
+Click a Meraki device and pick a tab. A security appliance also shows its
+site's configuration on the matching tabs: VLANs and DHCP, static and derived
+routes, VPN mode and peers, firewall and NAT rules, SSIDs. Switches show
+ports, SVIs, routing and stack membership; all devices show LLDP/CDP
+neighbors. Use the filter box to narrow long tables. Tables wider than the
+panel scroll sideways (the scrollbar stays visible), the panel's left edge can
+be dragged to widen it (double-click the edge to reset; the width is
+remembered), and **Expand** opens the tab in a large modal.
+
+### Search
+
+The toolbar search box matches device name, IP, model, serial and site as you
+type. For Meraki devices it also searches everything collected: VLAN IDs and
+names, subnets, routes, VPN peers, firewall rule comments, SSIDs, port names
+and neighbors. A match inside a site's configuration resolves to that site's
+appliance, and the result shows where the match was found. An IP address or
+a network typed here also finds the devices whose collected subnets contain
+it (a VLAN, a static route, a local network advertised into AutoVPN, an SVI,
+a subnet behind a non-Meraki VPN peer), the most specific first, so an
+address inside a network an appliance advertises leads to that appliance
+even though the address appears nowhere in the collected text.
+
+- Click a result to jump to the device; matching rows are highlighted, and
+  the tabs that contain them are marked with a yellow dot.
+- Press `Enter` with several matches to highlight all of them on the map and
+  dim everything else.
+
+Search of collected detail covers Meraki data. Inventory devices are matched
+by name, IP, model and group here; use **Find MAC/IP/VLAN** for their
+forwarding and ARP tables.
+
+### MAC addresses
+
+Every collection also records the clients Meraki saw in the previous day
+(MAC, IP, VLAN, port or SSID, client name, manufacturer, and the Meraki
+device each was last seen on) in Plexus's MAC tracking, next to the
+forwarding tables Plexus polls from inventory switches. One search covers
+both:
+
+- **Find MAC/IP/VLAN** on the Topology page lists matches from inventory
+  switches and Meraki devices and highlights the devices on the map.
+- **Network Tools > MAC / ARP Tracking** lists the same results in a table;
+  Meraki clients are marked **Meraki** and show their network. A MAC can be
+  typed in any format (`aa:bb:cc:dd:ee:ff`, `aabb.ccdd.eeff`, or a fragment
+  of six or more hex digits); Meraki clients are also found by client name
+  or device name.
+
+A client keeps its first-seen and last-seen times across collections and
+stays searchable after it drops out of Meraki's one-day window or its
+snapshot is deleted. It is removed with its organization, or by the MAC
+tracking cleanup once it has not been seen for the chosen number of days.
+Meraki clients are refreshed only by a Meraki collection (**Collect Now** on
+the MAC tracking page polls inventory switches), need the **Clients (MAC /
+IP)** collection option (on by default), and have no move history.
+
+### IPAM
+
+The subnets of the latest collection of every organization also appear on
+the **IPAM** page, next to the subnets inferred from inventory hosts, the
+cloud CIDRs of Cloud Visibility and external IPAM prefixes: each VLAN,
+single LAN, switch SVI and static route is a row with source **topology**,
+its VLAN ID, and the sites that hold it in the **Preview** column (the same
+goes for Cato and Appgate network ranges and the connected subnets, static routes and
+VPN address pools of a Cisco FMC's FTDs and of a Palo Alto Panorama's
+firewalls, and the connected subnets and static routes of an OPNsense
+firewall). The addresses of connected Cato and Appgate remote users, which
+Path Mode lists as `/32` subnets, are not rows here. Untick **Include
+Topology Subnets** to leave them out (`GET /api/ipam/overview?include_topology=false`).
+
+**Overlapping Ranges** lists every range two sites both hold, or a site holds
+inside a VPC or VNet of Cloud Visibility: the same subnet, or one inside the
+other. A pair whose two sides are both advertised into the VPN is a **VPN
+conflict**, the usual AutoVPN problem where two branches use the same user
+VLAN and traffic for it reaches the wrong site; the summary card turns red
+when there is one. Static routes and the subnets behind non-Meraki VPN peers
+are listed but not checked, since a hub's summary route legitimately covers
+its spokes, and the same range listed twice by one site (its VLAN and the L3
+switch's SVI) is not a pair. Subnets in the overlap list carry an **N
+overlaps** badge in the subnet table. The first 500 pairs are returned
+(`overlaps`, VPN conflicts first); `summary.overlap_count` has the total.
+
+### Software versions
+
+The firmware of every device of the latest collection is also tracked on
+the **Software** page (**Network → Software**), classified by product
+(Meraki MX, MS, MR, ...), compared across the fleet and checked against
+security advisories. See [software-versions.md](Software-Versions-and-Vulnerabilities).
+
+## What is collected
+
+| Detail | Source |
+|---|---|
+| Sites, devices, model, serial, firmware, tags, address | Organization networks and devices |
+| Online / alerting / offline status, LAN and public IP | Organization device statuses |
+| LAN links and ports | Network link-layer topology, per-device LLDP/CDP |
+| Non-Meraki neighbors (core switches, ISP routers) | LLDP/CDP |
+| WAN uplinks (IP, gateway, DNS, status) | Organization uplink statuses |
+| Uplink loss and latency, five-minute windows (option *Uplink loss and latency*) | Organization uplinks loss and latency (see [below](#uplink-loss-and-latency)) |
+| AutoVPN mode, hubs, peers, reachability, exported subnets | Appliance VPN statuses and site-to-site VPN settings |
+| Non-Meraki VPN peers and their subnets | Third-party VPN peers (shared secrets are never collected) |
+| VLANs, appliance ports, static routes, BGP | Appliance network settings |
+| Effective route table per site | Derived: connected VLANs + static routes + VPN peer subnets + WAN default |
+| Firewall, port forwarding, 1:1 NAT rules | Appliance firewall settings |
+| Switch ports (VLAN, trunk, PoE, STP guard), optional live status | Organization switch ports, per-switch port statuses |
+| Switch SVIs, static routes, OSPF, stacks, STP priorities | Switch routing and network switch settings |
+| SSIDs (auth mode, VLAN) | Wireless SSIDs (pre-shared keys are never collected) |
+
+Meraki has no API for an appliance's live routing table, so the *Effective
+routes (derived)* table is assembled from the sources above and labelled as
+derived.
+
+### SSH and SNMP data
+
+Meraki hardware is cloud-managed and has no CLI, so SSH and SNMP cannot be
+used against Meraki devices themselves. They add detail where a node is
+**also a Plexus inventory host**: a non-Meraki LLDP/CDP neighbor such as a
+Catalyst core, or a cloud-monitored Catalyst that Plexus manages directly.
+
+- **Correlate with Plexus inventory** (on by default) attaches what Plexus
+  has already collected for the host: interfaces and VLANs (SNMP), CDP/LLDP
+  neighbors, and the latest route-table snapshot (SSH, from monitoring).
+- **Live SSH show commands** (off by default) additionally connects to each
+  matched host during collection and records read-only show commands (routes,
+  VLANs, interfaces, neighbors). It uses the Plexus service credential - the
+  same one background monitoring uses - and is skipped, with a collection
+  warning, if none is configured.
+
+**Add to inventory.** A neighbor that is not yet a Plexus host can be made
+one from the map: the Topology toolbar's **Add to inventory…** lists every
+device on the current map that is not in inventory and has an IP address
+(CDP/LLDP neighbors reported by Meraki devices, external neighbors from SNMP
+discovery, cloud instances), one row per address. What is no device is left
+out: a WAN uplink, a VPN peer or server, a cloud or VPC, a remote user. The
+map never shows one of those as an inventory host. Each row suggests a device
+type from the model or platform the map reported (`cisco C9410R` is IOS-XE,
+NX-OS is NX-OS, an unknown device is ICMP-only) that can be changed before
+adding. Tick the devices (the search box filters them; **Select all N
+matching** ticks every row the filter matches, including rows not drawn yet:
+the table draws 250 rows at a time, with **Show more** for the next ones)
+and choose where they go:
+
+- **Automatic by source and site** (the default) puts each device in a
+  sub-group per site under a group per source (see *Group hierarchy* in
+  `docs/core-concepts.md`): a device or neighbor of a snapshot site goes to
+  `<Provider> / <site>` (`Meraki / HQ` for a Meraki network and the CDP/LLDP
+  neighbors its devices report, `Cato / <site>`, `FMC / <site>`,
+  `Panorama / <site>`, `Appgate / <site>`, `AWS / <VPC>`, `Azure / <VNet>`,
+  `GCP / <network>`); an external SNMP neighbor goes to
+  `Discovered neighbors / <group>`, after the inventory group of the host
+  that reported it; anything else goes to the top-level `Topology devices`.
+  The table's **Group** column shows each device's group path, and the list
+  above it names every path the ticked devices will use, with a count, with
+  the sub-group's name in an editable box: rename one there and every device
+  suggested for it follows (the parent group stays). Each level that does
+  not exist yet is created (description "Added from the Topology map"), so
+  `Meraki` is created once with a sub-group per site; one that does is
+  reused. Hosts go into the sub-group only; the parent group has no hosts of
+  its own.
+- **One group** puts every ticked device in one group you pick or create.
+
+There is no limit on how many devices one add takes. The dialog sends them
+500 at a time, one request after another, with a progress bar; **Stop after
+this batch** ends the run once the request in flight is answered. Devices
+not sent (stopped, or a request failed) stay ticked, so **Review the other
+N** picks up where the run ended.
+
+Nothing is added twice. A device is skipped, and reported with the host and
+group it already is, when an inventory host in any group has its AWS
+instance ID, its serial number, its address (as the host's own address or
+one of its interface addresses) or its hostname (without the domain,
+ignoring case). That is the same match the map uses to put a snapshot
+device and its inventory host on one node, and it includes the hosts added
+earlier in the same run. A device's serial (Meraki and other snapshot
+devices) and EC2 instance ID go with it and are stored on the new host, so
+later collections link the node to it by those too. The summary lists the
+groups created (by path) and how many devices went into each group, with
+the first 100 entries of each list. The added devices turn into inventory
+nodes on the map, so route captures, config backups, path tracing and the
+SSH data above can use them. The dialog calls `POST /api/inventory/hosts/bulk`
+with `{"hosts": [...]}` (up to 500 per request), where each entry names its group by
+`group_id`, by `group_path` (the names from the top, `["Meraki", "HQ"]`; each
+missing level is created) or by `group_name` (a top-level group, created when
+missing) - at most one; a body-level `group_id` is the default for entries
+that name none. An entry may also carry `serial_number` and
+`aws_instance_id`, matched before adding and stored on the new host. The answer lists `added` (with each host's `group_id`,
+`group_name` and `group_path`), `skipped`, `errors` and `groups_created`
+(every level created, parents first, with `id`, `name`, `parent_id` and
+`path`). `POST /api/inventory/{group_id}/hosts/bulk` still adds every entry
+to one group.
+
+### Scope and speed
+
+Meraki limits the Dashboard API to 10 requests per second per organization.
+A collection needs roughly 10-15 calls per network plus 1-3 per device, so
+an organization with hundreds of sites takes several minutes. To shorten it,
+limit collection to networks with certain tags or names, or turn off data you
+do not need (per-device LLDP/CDP and live port status are the most expensive)
+in the organization's settings. Lower *API requests per second* if other
+tools share the organization's API budget.
+
+Endpoints that do not apply to a network (for example VLANs on a network with
+VLANs disabled) are skipped silently. Anything else that fails - such as an
+endpoint the key lacks access to - is counted as a collection warning and the
+collection is marked *partial*; the rest of the data is still used.
+
+## After adding a source
+
+Adding a Meraki organization, Cato account, Cisco FMC, Palo Alto Panorama,
+Appgate SDP collective or OPNsense firewall (admins: **Add source** at the top of the sidebar or
+in the Dashboard header, from any page, or **Sources → Add Source** on the
+Topology page) does not just close
+the form: the dialog goes on through three steps. **Close** leaves at any
+step; the source stays saved and a running collection carries on.
+
+1. **Check credentials.** The same check as **Test Key** / **Test Login**.
+   When it fails, its message is shown with **Edit source**, which goes back
+   to the form of the source just added (the API key or password can be left
+   empty to keep the stored one), and **Check again**.
+2. **First collection.** The same collection as **Collect Now**, with its
+   progress. A failure is shown with **Retry**. When it is done the dialog
+   says whether the source is collected on the schedule, and offers to turn
+   the schedule on when it is off.
+3. **Import devices** (optional). The devices of the collection that have a
+   management address are listed with the device type each would get and
+   what Plexus does with it once it is an inventory host. Devices that are
+   in the inventory already (same address, or matched by the collection) are
+   shown and cannot be selected; the rest are selected. Choose:
+   - **Inventory group**: a new top-level group, named after the source by
+     default, or an existing one.
+   - **SNMP profile**: an existing profile, assigned to the group, which is
+     what makes the monitoring poller poll its hosts over SNMP (every
+     inventory host is pinged). It is preselected when there is only one; a
+     group that already has another profile keeps it. With no profile yet,
+     the step links to where profiles are created. No community or SNMPv3
+     user is ever created here.
+   - **Configuration backups**: offered only when a selected device is of a
+     platform Config Backups can read: a daily policy for the group, backups
+     kept 30 days, signing in with a credential you choose (the service
+     credential named in Settings by default). A group that already has a
+     policy keeps it, and the policy covers the new hosts.
+   - **Monitoring**: polling follows from being in the inventory; when
+     monitoring is turned off in Settings the step says so and offers to
+     turn it on.
+
+What each source's devices become:
+
+| Source | Devices listed | Device type | Plexus can |
+|---|---|---|---|
+| Meraki | MX, MS, MR, MG... with a LAN address, and the CDP/LLDP neighbors they report | ICMP-only (cloud-managed); a neighbor gets the driver its platform names (NX-OS, Junos...) when the reported platform says which | ping; a neighbor of a known platform is also polled over SNMP and, where its driver reads the configuration, backed up |
+| Cato | Sockets with an internal (LAN) address; IPsec sites are not devices | ICMP-only | ping |
+| Cisco FMC | managed FTDs (ASAs) with a management address | `cisco_ftd` (`cisco_asa`) | ping, SNMP polling; no backup (the configuration lives in the FMC) |
+| Palo Alto Panorama | managed firewalls with a management address | `paloalto_panos` | ping, SNMP polling; no backup (the configuration lives in Panorama) |
+| Appgate SDP | Controllers, Gateways and other appliances with an address | ICMP-only | ping |
+| OPNsense | the firewall (the API address when that is an IP address, else its LAN address) | `opnsense` (no SSH driver) | ping, SNMP polling; config backup from the OPNsense collection (config.xml over the API), not from a backup policy |
+
+A source whose collection has no device addresses (a Cato account whose
+Sockets report no LAN address, for example) lists nothing and says why.
+Status, versions and alerts of the source's own devices keep coming from the
+source's collection either way; importing adds the inventory pipeline
+(ICMP latency and loss, SLA targets, SNMP where supported) on top.
+
+AWS accounts, Azure subscriptions and GCP projects are added under Cloud
+Visibility: a new account is discovered at once, and the page says whether
+scheduled discovery is on (it is off by default) with a button to turn it on.
+
+## Scheduled collection
+
+Meraki organizations, Cato accounts, Cisco FMCs, Palo Alto Panoramas,
+Appgate SDP collectives and OPNsense firewalls are collected on a schedule as well as by **Collect
+Now**, so their map, MAC tracking clients and availability stay current
+without anyone clicking. It is on by default: after an upgrade every source
+that has an API key or password is collected hourly.
+
+- **The schedule** (admins): the bar at the top of the Sources dialog turns
+  **Auto-collect sources** on or off and sets the default interval, 5 to 1440
+  minutes (auth setting `source_collection_sync`).
+- **Per source**: the **Scheduled collection** part of a source's Edit form
+  turns **Auto-collect** off for that source (it is then collected only by
+  **Collect Now**) or sets its own **Interval (minutes)**; 0 uses the
+  default.
+- **When**: a source is due once its interval has passed since its last
+  collection, whatever started that collection and whether it worked, so
+  **Collect Now** restarts the clock and a failing source is retried after
+  one interval, not on every pass. A source never collected is due at once.
+  Each row shows **Next collection**.
+- **Left alone**: sources with no API key or password, demo entries, sources
+  with Auto-collect off, and a source whose collection is already running.
+- **How**: a background job wakes every five minutes and collects the due
+  sources one after the other, never several at once, with the same job as
+  **Collect Now**; the build is recorded as by `scheduler` in the collection
+  history and the audit log. A source that fails is marked *failed* with its
+  message and the others are still collected.
+
+AWS, Azure and GCP accounts follow the cloud discovery schedule under Cloud
+Visibility instead.
+
+## Availability tracking
+
+Every stored collection of a Meraki organization, Cato account, Cisco FMC,
+Palo Alto Panorama, Appgate SDP collective or OPNsense firewall, and every AWS, Azure or GCP
+discovery (scheduled or **Discover**), also records the state of what it
+reports, so devices Plexus knows only through an API get uptime and outage
+history like polled hosts. The results are under **Monitoring > Availability >
+Integrations and cloud**, filtered by source, organization and type, over the
+period picked at the top of the tab.
+
+Each entity is `up`, `degraded`, `down` or `unknown`:
+
+| Snapshot status | State |
+|---|---|
+| Node `online` | up |
+| Node `alerting` (Meraki alerting, Cato degraded site, Appgate warning/busy) | degraded |
+| Node `offline`, `dormant` | down |
+| Node `unknown` (not collected, pending) | unknown |
+| Uplink `active`, `ready` | up |
+| Uplink `connecting`, `degraded` (OPNsense gateway latency or loss alarm) | degraded |
+| Uplink `failed` | down |
+| Tunnel `reachable`, `ready` (a standby tunnel) | up |
+| Tunnel `degraded` (Cato site degraded) | degraded |
+| Tunnel `unreachable` | down |
+| Cloud connection `active` | up |
+| Cloud connection `failed` | down |
+| Cloud managed service: see [Cloud managed services](#cloud-managed-services) | up, degraded, down or unknown |
+| OPNsense CARP group: see [OPNsense availability tracking](OPNsense-Topology#availability-tracking) | up, degraded, down or unknown |
+| No status, or anything else | unknown |
+
+What is tracked, per source:
+
+| Source | Devices | Other entities |
+|---|---|---|
+| Meraki | appliances, switches, access points, cameras, sensors, cellular gateways | WAN uplinks, AutoVPN and third-party IPsec tunnels |
+| Cato | Sockets and IPsec sites | sites (connectivity status), Socket WAN uplinks, Socket and IPsec tunnels |
+| Cisco FMC | FTDs | outside uplinks, site-to-site tunnels, HA and cluster links |
+| Palo Alto Panorama | firewalls | uplinks, site-to-site tunnels, HA links |
+| Appgate SDP | Controllers, Gateways and other appliances | sites, appliance peer links |
+| OPNsense | the firewall, OpenVPN server instances | gateways (as uplinks), IPsec connections, WireGuard peers and OpenVPN client instances (as tunnels), CARP groups (as links, one per interface and VHID) |
+| AWS | instances drawn on the map, transit, VPN, NAT and Direct Connect gateways, Direct Connect connections | site-to-site VPN connections, Direct Connect (circuits), VPC peerings, transit gateway and VPN gateway attachments (links), managed services (RDS / Aurora, load balancers, VPC endpoints, EFS, ElastiCache, OpenSearch, MSK, Redshift) |
+| Azure | virtual machines drawn on the map, virtual network gateways, firewalls, NAT gateways, ExpressRoute circuits | gateway connections (VPN), ExpressRoute connections (circuits), VNet peerings, gateway attachments (links), managed services (load balancers, application gateways, private endpoints) |
+| GCP | instances drawn on the map, Cloud Routers, HA VPN gateways, Cloud NAT, Interconnects and Interconnect attachments | HA VPN tunnels, Interconnect attachments and Interconnects (circuits), VPC peerings, managed services (load balancers, Private Service Connect endpoints and service attachments) |
+
+Left out, because their state means nothing on its own: WAN address nodes
+(the uplink is tracked), CDP/LLDP neighbors, third-party VPN peers (their
+tunnel is tracked), remote users and user groups (and their tunnels), VPCs and
+VNets, the FMC, Panorama, Appgate collective and Cato PoP and backbone nodes
+(drawn online whenever the collection worked), structural links (LAN, stack,
+managed by) and Meraki networks (their status is only the worst of their
+devices').
+
+### Uplink loss and latency
+
+With the **Uplink loss and latency** option (`include_uplink_metrics`, on by
+default) each collection reads the packet loss and latency of every MX uplink
+from `GET /organizations/{organizationId}/devices/uplinksLossAndLatency`
+(Dashboard API v1; OAuth scope `dashboard:general:telemetry:read`, any API
+key that can read the organization). Meraki returns, per MX uplink (`wan1`,
+`wan2`, `wan3`, `cellular`) and monitored destination (a public address by default, unless
+changed on the dashboard), a time series of `lossPercent` (percent) and
+`latencyMs` (milliseconds). One call covers at most 5 minutes (`t1` at most
+5 minutes after `t0`, at the latest 2 minutes ago, up to 60 days back), so:
+
+- the collection reads the five-minute windows (on whole five minutes,
+  ending at least 2 minutes before it starts) since the newest sample
+  stored for the source's uplinks: one organization call per window, 12 for
+  an hourly collection, at most 72 (6 hours); the first collection, or one
+  after the raw samples were purged, reads the last hour;
+- each uplink gets one sample per window: the mean loss and the mean
+  latency of the window's points, over every destination it probes (a
+  point with every probe lost has no latency and only counts for loss);
+- the samples are stored by availability tracking at the window's end
+  time, each window once, and kept in the daily rollups like an OPNsense
+  gateway's measurements; SLA targets of the uplinks evaluate `latency` and
+  `packet_loss` on the server. Meraki reports no jitter and Plexus does not
+  derive one: a jitter target is *no data* for a Meraki uplink.
+
+The newest window also shows in the WAN address's details (*Loss /
+latency*), and the history in **Monitoring > Availability > Integrations
+and cloud** (the chart button of the uplink). A refused or failed call is
+one collection warning (scope *uplink metrics*) and the rest of the
+collection is kept; a refused first window costs one call, not one per
+window. A source collected less often than every 6 hours keeps a gap
+before each read. The spacing of Meraki's points is not documented; the
+windows are averaged whatever their number. Not checked against a live
+organization.
+
+### Cloud managed services
+
+The managed services AWS, Azure and GCP discovery lists in a network's
+details (not drawn on the map) are tracked as entities of type **Service**,
+named by the resource, at the site of their VPC or VNet, with the service
+kind as their model (`netcontrol/integrations/cloud_services.py`,
+`service_states`). Every service resource type of a provider is covered,
+including ones added later, as long as its record has a state. Its state is
+the worst of up to three readings:
+
+- the resource's own state (the `status` of its record), read through the
+  table below, else through the provider's node state map (AWS `available`,
+  `active`; Azure `Succeeded`; GCP `ACTIVE`, `RUNNING`, `READY` are up; a
+  pending or provisioning state is unknown; anything else is down);
+- the state of its private link connection (an Azure private endpoint's
+  `connection_state`, a GCP Private Service Connect endpoint's
+  `psc_connection_status`);
+- the health of its backends when the record has a `backend_health`
+  (`{"healthy": n, "unhealthy": m}`): down when none is healthy and some
+  are not, degraded when some are not, up when all are.
+
+| Service state (any provider, case-insensitive) | State |
+|---|---|
+| `running` (Azure application gateway), `RUNNABLE`, `ONLINE_MAINTENANCE` (GCP Cloud SQL), `IMPORTING` (Memorystore), `approved` (Azure private endpoint connection), `accepted` (GCP PSC) | up |
+| A service at work that still serves: `backing-up`, `snapshotting`, `maintenance`, `modifying`, `updating`, `upgrading`, `UpgradingEngineVersion`, `UpdatingServiceSoftware`, `processing`, `resizing`, `renaming`, `rotating-keys`, `storage-optimization`, `configuring-*`, `resetting-master-credentials` | up |
+| `active_impaired` (AWS load balancer), `impaired`, `degraded`, `healing` (MSK), `REPAIRING` (Memorystore), `partial` (VPC endpoint), `storage-full`, `failing-over`, `rebooting`, `REBOOTING_BROKER`, `rebooting cache cluster nodes`, `NEEDS_ATTENTION` (GCP PSC) | degraded |
+| `creating`, `starting`, `stopping`, `deleting`, `pending` (Azure private endpoint connection, GCP PSC), `provisioning` (AWS load balancer), `pendingAcceptance` (VPC endpoint), `STATUS_UNSPECIFIED` | unknown |
+| `failed`, `stopped` (Azure application gateway, RDS), `rejected`, `disconnected` (Azure private endpoint connection), `REJECTED`, `CLOSED` (GCP PSC), `create-failed`, `error`, `inaccessible-*`, `incompatible-*`, `paused`, `suspended`, `isolated` and any other state | down |
+
+The **Status** column shows what was read, for example `succeeded;
+connection rejected` or `active; 0/3 backends healthy`. A resource that
+reports no state and no backend health (an AWS Classic Load Balancer) is not
+tracked. GCP load balancers and service attachments carry no state of their
+own (`active` while they exist): they are up unless their backend health says
+otherwise. A service deleted at the provider is removed with the next clean
+discovery, like any other entity.
+
+How it behaves:
+
+- An entity seen for the first time is a baseline and raises no alert.
+- An entity in an earlier collection and missing from the latest one is
+  removed when the collection read everything that defines what exists, and
+  otherwise turns `unknown` (*not in last collection*) and comes back when
+  it reappears; see [Removed entities](#removed-entities).
+- A muted entity raises no alert and is left off the Dashboard; see
+  [Muting](#muting).
+- Uptime is time-weighted between collections: (time up + time degraded) /
+  time in a known state. Time in `unknown` is left out, and so is the time
+  before Plexus first saw the entity. Outages are the periods spent `down`.
+- A change to `down` raises a critical alert, a change to `degraded` a warning
+  (alert type `topology_availability`, dedup key
+  `topo:<provider>:<org_ref>:<entity_type>:<entity_id>`), once: it is not
+  raised again while the entity stays down, and is raised again after the
+  entity has been back `up`. A device matched to an inventory host gets a
+  monitoring alert on that host (listed under **Alerts**, deduplicated while
+  unacknowledged); any other entity is handed straight to the notification
+  channels.
+- A member of a redundancy group whose role changes between `MASTER` and
+  `BACKUP` from one collection to the next (an OPNsense CARP group) raises a
+  failover warning the same way (metric `topology failover`, dedup key
+  `topo:<provider>:<org_ref>:link:<entity_id>:failover:<new role>`), even
+  though both roles are up. A repeat of the same failover is counted on the
+  open alert until it is acknowledged; a group seen for the first time, or
+  coming back from `INIT`, `DISABLED` or a missing collection, raises none.
+  Mutes apply to it like to any other alert.
+- A certificate (an OPNsense firewall's certificates in use and the CAs
+  they depend on; entity type `certificate`) is `up` while valid and
+  `degraded` from 30 days before its end and once expired, never `down`,
+  so it adds no downtime. It alerts on its expiry tier instead of its state
+  (metric `topology certificate`, dedup key
+  `topo:<provider>:<org_ref>:certificate:<entity_id>:expiry:<tier>`): a
+  warning at `expiring` (30 days or less left), critical at `critical` (7
+  days or less) and `expired`, each tier once, also when the certificate
+  is first seen. A worse tier replaces the open alert of the tier before
+  it, and a renewal (a better tier) resolves its open expiry alerts;
+  see [OPNsense certificates](OPNsense-Topology#certificates).
+- Transitions older than the monitoring retention (`retention_days`) are
+  deleted, and so are entities no collection has reported for that long.
+- Collections are what drive it: AWS, Azure and GCP follow the cloud
+  discovery schedule (hourly by default, when enabled under Cloud
+  Visibility); Meraki, Cato, FMC, Panorama, Appgate and OPNsense follow the source
+  collection schedule (see [Scheduled collection](#scheduled-collection))
+  and **Collect Now** in the Sources dialog.
+
+API (needs `monitoring`): `GET /api/availability/topology/summary`,
+`GET /api/availability/topology/outages` and
+`GET /api/availability/topology/transitions`, each filtered by `provider`,
+`org_ref`, `entity_type` and `days` (1-365); outages and transitions also take
+`entity_id` and `limit`. AWS, Azure and GCP are `org_ref` -1, -2 and -3.
+Mutes: `GET` and `POST /api/availability/topology/mutes` and
+`DELETE /api/availability/topology/mutes/{id}`.
+
+### Muting
+
+Some entities are down on purpose: a site that is not installed yet, an
+appliance being decommissioned. Mute them so they stop showing as problems.
+**Mute** is on each row of the Dashboard's **Integrations and cloud** list and
+of **Monitoring > Availability > Integrations and cloud**. It asks what to
+mute and for a reason:
+
+- **This device only** (or this uplink, tunnel and so on) mutes that entity.
+  Muting a device also covers its uplinks and tunnels.
+- **Everything at site ...** mutes every entity at that site (for Meraki, the
+  network), including ones added later and tunnels from another site to it.
+
+A mute has no expiry: it lasts until someone clicks **Unmute**, or until what
+it covers is removed at the source. It works the same for every source type.
+Anyone with the `monitoring` feature can mute and unmute; both are audited
+(`monitoring` / `topology.muted`, `topology.unmuted`).
+
+While an entity is muted:
+
+- it is left out of the Dashboard's problem list, its **Needs attention**
+  counts and the down and degraded counts of the Integrations cards, which
+  show it as *muted* instead;
+- its state changes are still recorded, so its history stays true, but no
+  alert is raised and nothing is sent to the notification channels, by the
+  availability tracker or by the [Meraki alerts](Meraki-Alerts);
+- open alerts on a matched inventory host are acknowledged as `muted` when
+  the mute is created;
+- it is still listed under **Monitoring > Availability** with a **Muted**
+  badge that shows the reason, who muted it and when; the **Muted** state
+  filter lists every muted entity. The stat tiles and the average uptime
+  leave muted entities out.
+
+Unmuting sends nothing for what happened while muted: an entity that is
+still down shows on the Dashboard again at once, and notifies again only
+when it gets worse, or recovers and fails again.
+
+A site is matched by name, so a renamed site is no longer muted and shows
+again.
+
+### Removed entities
+
+An entity that no longer exists at the source (a device removed from a
+Meraki network, a deleted site, a tunnel that was unconfigured) is deleted
+from availability tracking, together with its mute, at the first collection
+that no longer reports it. It disappears from the Dashboard and from
+**Monitoring > Availability**; an alert open on a matched inventory host is
+acknowledged as `auto-resolved`; no notification is sent. Its past
+transitions are kept until the retention cleanup. A site mute is deleted
+when the site itself is gone, not when the site merely has no devices.
+
+Plexus only deletes when the collection can be trusted to have seen
+everything:
+
+| Source | Removed when missing from a collection that... |
+|---|---|
+| Meraki devices | was stored at all (a collection that cannot list the networks and devices fails and stores nothing) |
+| Meraki uplinks and tunnels | had no failed organization-wide call |
+| Cato, FMC, Panorama, Appgate | finished with no collection warnings and no site marked not collected (a Cato link measurement that was refused does not count) |
+| OPNsense | finished with no collection warnings other than informational ones (a pending firmware update, audit findings, config.xml not stored, a CARP VIP in `INIT` or a CARP demotion) |
+| AWS, Azure, GCP | finished with no warnings and drew no *not collected* network (a peered VPC or VNet outside the collected accounts and regions). A cloud that always has such a peering never removes on its own: its gone entities stay `unknown` until the retention cleanup |
+
+In any other case the entity turns `unknown` (*not in last collection*) as
+before, and is deleted by the retention cleanup if it never comes back.
+
+A Meraki source limited to some networks (by tag or name) tracks only
+the devices of those networks: narrowing the filter removes the devices of
+the networks left out at the next collection, with their mutes.
+
+A Meraki device that had an open Meraki alert is removed sooner, within
+about a minute; see
+[Devices removed from Meraki](Meraki-Alerts#devices-removed-from-meraki).
+A device that comes back later is tracked as new.
+
+### Near-real-time alerts
+
+Availability tracking follows the collections, so a device that goes down is
+seen at the next collection (hourly by default). For alerts within about a
+minute, Plexus also polls each organization's assurance alerts every 60
+seconds and can receive Meraki webhooks; see
+[meraki-alerts.md](Meraki-Alerts), which also explains how a device-down
+alert from both features is notified once.
+
+## Collection history
+
+Every collection is saved as a snapshot (the 10 most recent per organization
+are kept), listed under **Collection history** in the Meraki dialog. The map always uses
+the newest one; deleting it falls back to the one before. Viewing the map,
+searching and exporting never contact Meraki.
+
+## HTML export
+
+**HTML** downloads the current view - inventory devices and their discovered
+links plus, for *All groups*, every Meraki organization - as one
+self-contained interactive file: pan and zoom, search, click-through details
+for every device, site and link, layer toggles, and a build report. For
+inventory devices it embeds the interfaces, VLANs, neighbors and route table
+Plexus has collected, and the device's newest successful configuration
+backup (**Configuration** in its details, searchable in the file) with
+passwords, secrets, keys, SNMP communities and certificates masked as on
+the AI access tools. The configuration is only included when the user who
+exports may read configuration backups (feature `config-backups`), and only
+for devices in the inventory groups that user can see.
+
+With **Path Mode** open, the export also carries the path: its picks, the
+traffic asked about, and the hop-by-hop trace in both directions of every
+leg between two subnets or addresses, which the file's **Path** panel shows
+as the page does and highlights on the map.
+
+The export also carries the path tracer when the Pyodide runtime is
+installed (`scripts/fetch_pyodide.py`; the Docker image has it): two subnets
+or addresses picked inside the file are traced hop by hop by the file
+itself, offline, from the data collected at export time, for the traffic set
+next to the subnet box. Without it (`?engine=0`, or no runtime), picks made
+inside the file are drawn over the links only. See `docs/path-trace.md`,
+*Tracing inside the HTML export*.
+
+No internet access, Plexus login, or web server is needed to open the file,
+so it can be emailed or placed on a file share. It contains addressing and
+firewall rules (with the path tracer, the complete collected configuration
+of every source on the map), so treat it as sensitive network documentation. It never
+contains the API key, pre-shared keys, or VPN/RADIUS shared secrets.
+
+| Action in the exported file | How |
+|---|---|
+| Pan / zoom | Drag the background; mouse wheel, pinch, `+` / `-` |
+| Fit everything | **Fit** or `F` |
+| Zoom to a site or device | Double-click it, or pick it in the Sites list |
+| Open details | Click a device, link, WAN uplink, VPN peer, or site |
+| Search | Type in the search box (`/` focuses it), `Enter` zooms to matches |
+| Show one source | The source selector next to the counts (**All sources**, **Inventory only**, **All integrations**, **AWS only**...) |
+| Show or hide link types | **Layers** |
+| Light / dark | **Theme** |
+| Statistics and collection warnings | **Report** |
+
+The export is laid out like the Topology page's **Tidy tree**, by the same
+code: a region per source side by side, each network a tree in boxes of its
+own that do not overlap, and the links between sources routed around the
+other sites and over the regions. Positions you have pinned on the Topology
+page are not carried over. The layout code comes from the frontend build
+(`viewer-layout.js` in `frontend/dist`); a Plexus whose frontend was never
+built exports the older layout, with the sites packed in a grid.
+
+The file always holds every source; its source selector works like the one on
+the Topology page. One source is laid out again on its own, recounts the
+sites, devices and tunnels in the header, and limits search and Path to what
+it shows. The selector appears only when the export includes an integration.
+
+## API reference
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/topology` | Topology graph; Meraki nodes carry `source: "meraki"` and a `meraki` reference |
+| `GET` | `/api/topology/search/deep?q=` | Search collected Meraki detail; returns node references and snippets |
+| `GET` | `/api/topology/export.html` | Interactive HTML map (`?group_id=`, `?download=1` to save, `?path=` the Path Mode picks and traffic as JSON, to embed the path and its traces, `?engine=0` to leave out the offline path tracer) |
+| `GET` | `/api/topology/path?source=&destination=` | Trace a flow hop by hop across every device on the map, request and replies. Optional `source_node`, `destination_node` (map node ids of the ends), `protocol` (`tcp`, `udp`, `icmp`, empty for any traffic) and `port`; see [path-trace.md](Path-Trace#api-reference) |
+| `GET` | `/api/topology/reachability?destination=` | Reachability sweep: the same trace from every source network the filters keep (`kinds`, `vlans`, `name`, `exclude`, `sites`, `within`, `in_vpn`, `sources`, `providers`), as JSON, a spreadsheet with fitted columns, a Summary tab of the counts by verdict and a tab per verdict (`format=xlsx`) or `format=csv` (the counts after the rows), a file download narrowed to one `verdict`; see [path-trace.md](Path-Trace#reachability-sweep) |
+| `GET` | `/api/sources/nodes?org_ref=&node_id=` | Detail sections for one Meraki node |
+| `GET` | `/api/sources` | List organizations and default collection options |
+| `POST` | `/api/sources` | Add an organization (admin) |
+| `PUT` / `DELETE` | `/api/sources/{id}` | Edit / delete an organization (admin); `auto_collect` and `collect_interval_seconds` (0: the default interval) set its scheduled collection |
+| `GET` / `PUT` | `/api/sources/schedule` | The collection schedule of every source: `enabled`, `interval_seconds` (300-86400) (admin) |
+| `POST` | `/api/sources/{id}/validate` | Test the stored key, list visible organizations (admin) |
+| `POST` | `/api/sources/{id}/build` | Start a collection; returns `job_id` |
+| `GET` | `/api/sources/builds/{job_id}` | Collection progress and result |
+| `GET` | `/api/sources/{id}/importable-devices` | The devices of the latest collection that can be imported into the inventory (admin) |
+| `POST` | `/api/sources/{id}/import-devices` | Import chosen devices into an inventory group, with an SNMP profile and a backup policy (admin); see [api-reference.md](API-Reference#source-device-import) |
+| `POST` | `/api/sources/sample` | Add / refresh the demo organization |
+| `GET` | `/api/sources/snapshots` | List snapshots (`?org_ref=` to filter) |
+| `GET` | `/api/sources/snapshots/{id}/data` | Snapshot as JSON |
+| `GET` | `/api/sources/snapshots/{id}/warnings` | Collection warnings of a snapshot (scope, request, HTTP status, message) |
+| `DELETE` | `/api/sources/snapshots/{id}` | Delete a snapshot |
