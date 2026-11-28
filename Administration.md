@@ -183,7 +183,11 @@ to present it.
   **Lockout time (s)** (default 900). **Rate limit max** (default 10)
   refuses new attempts from an IP after that many failures in the window,
   without a lockout. **Idle timeout (s, 0 = off)** (default 1800, at most
-  86400) signs out a session with no requests for that long. Choose
+  86400) signs out a session with no requests for that long. The session
+  cookie records the last request at most every 60 seconds (every tenth
+  of the idle timeout when that is shorter), so a session can end up to
+  that much before the full timeout; **Stay signed in** always renews it.
+  Choose
   **Save Login Rules**. Every save is audited as `auth` /
   `login_rules.update` with the old and new value of each rule that
   changed.
@@ -665,6 +669,16 @@ belongs to one session: use the `csrf_token` the sign-in returned, or the one
 `GET /api/auth/status` returns for the same session cookie. A token from
 another session of the same account, or from before a new sign-in, is refused
 with `403`. See [api-reference.md](API-Reference) for the general rules.
+
+Sign-in (`POST /api/auth/login`) and registration (`POST /api/auth/register`)
+take no token, because there is no session yet. A browser request to them is
+accepted only from Plexus's own pages: when the `Origin` header names another
+host than the request's `Host`, and is not one of `APP_CORS_ORIGINS`, the
+answer is `403` with the code `cross_site_request`. A client that sends no
+`Origin` (a script, `curl`) is not affected. Both routes read the body only
+as `application/json`. A reverse proxy in front of Plexus must pass the
+`Host` header on unchanged
+([deploy/DEPLOYMENT.md](Deployment-Guide#behind-another-load-balancer)).
 
 ```
 GET    /api/admin/users
