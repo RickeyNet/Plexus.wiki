@@ -282,13 +282,19 @@ real_ip_recursive on;
 can connect from in `set_real_ip_from`: anything sent from it is believed.
 Restart nginx after the change (`docker compose restart nginx`).
 
-The balancer must also pass the browser's `Host` header on unchanged, as
+The balancer should also pass the browser's `Host` header on unchanged, as
 `deploy/nginx.conf` does. Plexus refuses a sign-in, a registration and a
-WebSocket whose `Origin` names another host than the request's `Host`
-(ports are not compared), so that a page of another site cannot sign a
-browser in or open a live stream. Behind a proxy that rewrites `Host`,
-sign-in answers `403` (`cross_site_request`) and live pages stop updating:
-forward `Host`, or list the address users open in `APP_CORS_ORIGINS`.
+WebSocket sent by a page of another site, so that such a page cannot sign a
+browser in or open a live stream. It decides from the browser's
+`Sec-Fetch-Site` header, which no proxy changes. A browser sends that header
+only over HTTPS or to `localhost`; without it Plexus compares the host of
+the `Origin` header with the `Host` header (ports are not compared). So a
+proxy that rewrites `Host` works when users open Plexus over HTTPS in a
+browser that sends `Sec-Fetch-Site` on the request. Where the header is
+missing (plain HTTP, an old browser, a browser that leaves it off WebSocket
+handshakes), sign-in answers `403` (`cross_site_request`) or live pages stop
+updating: forward `Host`, or list the address users open in
+`APP_CORS_ORIGINS`.
 
 ### Request size limits
 
@@ -599,6 +605,23 @@ bash deploy/upgrade.sh --rollback
   "Request size limits"). If you changed `deploy/nginx.conf` locally, merge
   the new `location` blocks and `X-Forwarded-For $remote_addr` lines into
   your copy.
+
+**Upgrading to the release with migration 0144 (sample tables):**
+
+- The metric, interface and flow history tables get 64-bit keys, and the
+  metric and interface sample times a native time type. The migration is
+  instant: it renames each old table to `<table>_pre0144` and starts a new
+  one, so the health check is not held up however large the tables are.
+- The history fills in in the background, newest first (metric samples,
+  interface traffic and flow records in turn, so each view gets its recent
+  history back within seconds). Look for `sample history: moving the rows
+  of ...` after startup and `sample history: <table> done: ...; old table
+  removed` for each table; `sample history: still moving: ...` reports
+  progress once a minute. Rollups, baselines, billing periods and scheduled
+  interface reports that cover time before the upgrade wait for it (see
+  [DATA_RETENTION.md](Data-Retention), "Sample tables").
+- Disk use peaks near the old plus the new size of these tables until each
+  old table is dropped. A restart during the move is safe; it carries on.
 
 ### Server API token
 
