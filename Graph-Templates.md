@@ -72,7 +72,10 @@ poller records: `cpu_percent`, `memory_percent`, `memory_used_mb`,
 `if_in_errors_rate`, `if_out_errors_rate`, `if_in_discards_rate`,
 `if_out_discards_rate`. The raw counters (`if_in_errors` and the others
 without `_rate`) are no longer recorded, so a series on one of them has no
-new data. See [Metrics collected](Monitoring#metrics-collected).
+new data. The values of the custom OID profiles are recorded as
+`custom_<metric_name>` (type the name; the suggestion list does not offer
+them). See [Metrics collected](Monitoring#metrics-collected) and
+[Custom OID profiles](Monitoring#custom-oid-profiles).
 
 The suggestion list of the **Metric** field also offers names that the
 poller does not record: `cpu_usage`, `memory_usage`, `uptime`, `ping_rtt`,

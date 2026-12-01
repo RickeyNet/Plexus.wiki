@@ -84,6 +84,8 @@
 - [SNMP Traps](SNMP-Traps)
 - [Graph Templates](Graph-Templates)
 - [SLA Monitoring](SLA-Monitoring)
+- [Service Monitoring](Service-Monitoring)
+- [Path Tests](Path-Tests)
 - [Software Versions and Vulnerabilities](Software-Versions-and-Vulnerabilities)
 - [Hardware Lifecycle](Hardware-Lifecycle)
 - [Hardware Inventory](Hardware-Inventory)
