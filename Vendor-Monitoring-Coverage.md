@@ -15,6 +15,19 @@ or imported data. **No** = not implemented.
 
 ## Availability and SLA
 
+**Monitoring modes.** An inventory group or host is monitored in one of four
+modes (`docs/monitoring.md#monitoring-mode-per-group-and-host`): `full` (the
+poll pipeline below), `ping` (the poll pipeline, ICMP only), `source` (not
+polled: up / down is the state of the topology source device the host was
+imported from, so its availability, SLA and alerts are the topology
+pipeline's, for every provider that reports device entities: Meraki, Cato,
+FMC, Panorama, Appgate, OPNsense, AWS, Azure and GCP alike) and `off`
+(inventory only: no poll, no availability, no alert). The source import links
+the hosts it adds to their source device; older hosts are linked best effort
+by address or name. Devices of AWS, Azure and GCP accounts are not offered by
+**Import devices** today, so their hosts get the link from that best-effort
+match only.
+
 Inventory hosts (anything added to Inventory, polled by SNMP/SSH/ICMP) go
 through the poll pipeline in `netcontrol/routes/monitoring.py`: per-poll
 availability transitions, uptime %, latency, jitter, packet loss, MTTR/MTTD,
@@ -82,6 +95,7 @@ no poll row, availability transition or alert, and its SLA shows no data.
 | Netgear smart switches and access points (inventory) | host, interfaces | SNMP + ICMP poll (`netgear_smart`, `netgear_ap`, no SSH: no command line) | Yes (ICMP) | Yes | Full pipeline over SNMP. An access point answers SNMP only when it is enabled in standalone mode; one that offers none is ICMP only. No wireless client or radio data. |
 | APC Smart-UPS through a Network Management Card (inventory) | host (the card's interface), UPS battery and output state | SNMP + ICMP poll (`apc_ups`, no SSH driver: the card's command line is used only by the Upgrades tool); PowerNet-MIB battery status, capacity, runtime, replace indicator, temperature, output status, load and voltage, input voltage and frequency, last transfer cause, and the card's temperature probe; plus the card's SNMP traps (v1 / v2c, and SNMPv3 with the host's SNMPv3 poll user, decoded on arrival) | Yes (ICMP) | Yes | Full pipeline over SNMP. The UPS state is stored per host (`host_vendor_status`), kept as metric samples with hourly / daily rollups, and raises server-side alerts into `monitoring_alerts` / notification channels: on battery, battery low / fault / not present / needs replacing, output off or on bypass, overload, battery temperature (warning 40 °C, critical 50 °C), each resolved when it clears (`netcontrol/integrations/apc/snmp.py`). Traps: Yes. A PowerNet-MIB trap from an `apc_ups` host raises or resolves the same alerts at once (same dedup keys as the poll; communication lost / established too) and triggers an immediate re-poll of the host (`netcontrol/integrations/apc/traps.py`). No CPU or memory (none to read). A trap is acted on only with the community stored for the host (SNMPv3: authenticated with the host's SNMPv3 poll user, exact security level, replay-checked) and from the host's own address (the v1 agent address only through an inventory source). Gaps: outlet groups, humidity and the per-module tables of a parallel / three-phase UPS are not read. `docs/apc-ups.md`. |
 | ICMP-only hosts | host | ICMP | Yes | Yes | |
+| Ubuntu LTS (local Plexus server) | Docker containers on the local system daemon | Periodic read of Docker lifecycle and health-check state | No | No | Latest read only, not a topology or inventory status source. Release, kernel, APT updates, UFW and automatic-upgrade posture are shown in Settings → System. Ubuntu CVEs use Canonical OVAL package rules; optional Trivy scans local container images. No device firmware version history, availability rollups, alert routing or SLA evaluation for these readings. Use a [synthetic probe](Service-Monitoring) for Plexus service uptime and alerts. See [Ubuntu host monitoring](Ubuntu-Host-Monitoring). |
 
 Firewall rule posture: only OPNsense is checked today. A new config.xml
 backup (stored by a collection, or by a config backup policy run, which

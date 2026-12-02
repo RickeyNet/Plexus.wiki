@@ -20,6 +20,9 @@ Each tab is shown only to users with its feature.
   for the settings and the Cisco PSIRT credentials
 - API: `/api/software/*`
 
+Ubuntu package and Docker image CVEs on the Plexus server are separate from
+network firmware advisories. See [Ubuntu host monitoring](Ubuntu-Host-Monitoring).
+
 ## Quick start
 
 1. Make sure Plexus knows some versions. An inventory host gets its version
