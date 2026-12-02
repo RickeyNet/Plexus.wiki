@@ -25,6 +25,10 @@ alike) is read every `cli_poll_interval_seconds` (900 s by default) instead
 of every poll, and the polls between carry its last reading; a host whose
 SNMP does not answer is still read over SSH at every poll, so its up / down
 state is detected as before (`docs/monitoring.md#how-a-host-is-polled`).
+Remote pollers (`docs/remote-pollers.md`) run the SNMP and ping part of this
+poll at a remote site for every SNMP vendor the same way and feed the same
+pipeline; they do not read SSH, and they do not cover API-collected vendors
+(Meraki, Cato, AWS, Azure and the rest stay collected by central).
 API-collected
 entities go through the topology availability tracker
 (`netcontrol/integrations/availability.py`,
@@ -62,14 +66,14 @@ no poll row, availability transition or alert, and its SLA shows no data.
 |---|---|---|---|---|---|
 | Cisco IOS / IOS XE / IOS XR / NX-OS / ASA (inventory) | host, interfaces | SNMP + ICMP poll | Yes (ICMP) | Yes | Full pipeline. |
 | Cisco FTD via FDM REST | host, interfaces | FDM API poll into the same pipeline | Partial (ICMP if reachable) | Yes | `netcontrol/integrations/cisco_fdm`. |
-| Cisco FTD / ASA via FMC | FTDs; uplinks, site-to-site tunnels, HA and cluster links | FMC snapshot status, recorded per collection (scheduled, hourly by default, per-source interval or opt-out) | No | Uptime only (topology SLA targets) | Full pipeline when the FTD is an inventory host. Its devices can be imported into the inventory from the steps after adding the source (`/api/sources/{id}/import-devices`, see `docs/meraki-topology.md#after-adding-a-source`), as `cisco_ftd` hosts polled over SNMP. Gap: an HA pair's link is tracked up / down, but a role swap (active / standby failover) raises no failover alert, unlike an OPNsense CARP group. |
-| Cisco Meraki | devices (MX/MS/MR/MG/MV/MT); uplinks, AutoVPN and IPsec tunnels | `devices/statuses`, `uplinks/statuses`, `appliance/vpn/statuses` in the org snapshot, recorded per collection (scheduled, hourly by default, per-source interval or opt-out) | Loss and latency per MX uplink (`devices/uplinksLossAndLatency`): each collection reads the five-minute windows since the newest stored sample (up to 6 hours, one org call per window), one sample per uplink and window; no jitter (Meraki reports none, none derived) | Uptime, latency and packet loss (topology SLA targets, evaluated server-side) | `docs/meraki-topology.md#uplink-loss-and-latency`. Optional (`include_uplink_metrics`, on by default); a refused call is one collection warning. A source collected less often than every 6 hours keeps a gap before each read. Response shape checked against the Dashboard API reference, not a live organization. Its devices can be imported into the inventory from the steps after adding the source (`/api/sources/{id}/import-devices`, see `docs/meraki-topology.md#after-adding-a-source`), as ICMP-only hosts (ping latency, loss and SLA targets on the LAN address). Near-real-time alerts as well: assurance alerts polled every 60 s and an optional webhook receiver, persisted in `meraki_alerts` and raised server-side into `monitoring_alerts` / notification channels (`docs/meraki-alerts.md`). They alert; they do not feed the availability history or uptime %. |
-| Cato Networks | sites, Sockets and IPsec sites; Socket uplinks, tunnels | `accountSnapshot` connectivityStatus / operationalStatus / tunnel state, recorded per collection (scheduled, hourly by default, per-source interval or opt-out) | RTT, jitter and loss per Socket WAN link (`accountMetrics`): each collection reads the five-minute buckets since the newest stored sample (up to 6 hours, one query per 50 sites); jitter and loss are the worse of Cato's upstream and downstream values | Uptime, latency, jitter and packet loss (topology SLA targets, evaluated server-side) | `docs/cato-topology.md#wan-link-rtt-jitter-and-loss`. Optional (`include_link_metrics`, on by default); a refused query is one collection warning. An HA pair is one in `accountMetrics` (filed under the primary Socket's links); IPsec sites get no measurement. Not checked against a live account: link matching by interface id, else name. Its devices can be imported into the inventory from the steps after adding the source (`/api/sources/{id}/import-devices`, see `docs/meraki-topology.md#after-adding-a-source`), as ICMP-only hosts, when the Socket reports a LAN address. |
-| AWS | instances, Transit Gateways, NAT and Direct Connect gateways; site-to-site VPN connections, Direct Connect circuits, VPC peerings, TGW/VGW attachments; managed services (RDS / Aurora instances, clusters and proxies, load balancers, VPC endpoints, EFS, ElastiCache, OpenSearch, MSK, Redshift and Redshift Serverless) | resource state fields in the account discovery, recorded by the hourly discovery loop | No | Uptime only (topology SLA targets) | AWS Health, CloudWatch alarms and EC2 status checks are read as alerts every 5 minutes (`docs/cloud-alerts.md`, see Vendor alert feeds below); they alert, they do not change the tracked state or uptime. Managed services are tracked as `service` entities by their state (`docs/meraki-topology.md#cloud-managed-services`); Classic Load Balancers report none and are not tracked. Amazon FSx file systems and ONTAP SVMs: state collected and shown in the VPC details, not tracked (gap: they are no service records yet). |
-| Azure | VMs, VPN gateways, firewalls, NAT gateways; VPN connections, ExpressRoute circuits, VNet peerings, gateway attachments; managed services (load balancers, application gateways, private endpoints) | provisioning / connection state fields in the account discovery, recorded by the hourly discovery loop | No | Uptime only (topology SLA targets) | Resource Health (Unavailable / Degraded) and fired Azure Monitor alerts (including Service Health and Resource Health alert rules) are read as alerts every 5 minutes (`docs/cloud-alerts.md`, see Vendor alert feeds below); they alert, they do not change the tracked state or uptime. Load balancers (provisioning state), application gateways (operational state) and private endpoints (provisioning and connection state): collected (each optional), shown in the VNet details and tracked as `service` entities (`docs/meraki-topology.md#cloud-managed-services`). |
-| GCP | instances, Cloud Routers, HA VPN gateways, Cloud NAT, Interconnects; HA VPN tunnels, Interconnect attachments, VPC peerings; managed services (load balancers, Private Service Connect endpoints and service attachments, Cloud SQL instances, Memorystore for Redis instances) | state fields in the project discovery, recorded by the hourly discovery loop | No | Uptime only (topology SLA targets) | Load balancers (forwarding rules), Private Service Connect endpoints (connection status) and service attachments: collected (each optional), shown in the network details and tracked as `service` entities (`docs/meraki-topology.md#cloud-managed-services`). A load balancer and a service attachment have no state of their own: up while they exist unless a `backend_health` on the record says otherwise. Backend health (`backendServices.getHealth` / `regionBackendServices.getHealth`, optional section `backend_health`, at most 200 calls per discovery) is collected onto the load balancer record as `backend_health` (healthy / unhealthy / unknown) with `backend_health_groups`; target pool health is not read (gap). Cloud SQL instances (state RUNNABLE, SUSPENDED...) and Memorystore for Redis instances (state READY...) are collected (optional sections `cloud_sql_instances`, `memorystore_redis_instances`, through their own APIs) with the provider state as `status`. |
-| Palo Alto via Panorama | managed firewalls; uplinks, tunnels, HA links | Panorama snapshot status, recorded per collection (scheduled, hourly by default, per-source interval or opt-out) | No | Uptime only (topology SLA targets) | Full pipeline when the firewall is an inventory host. Its devices can be imported into the inventory from the steps after adding the source (`/api/sources/{id}/import-devices`, see `docs/meraki-topology.md#after-adding-a-source`), as `paloalto_panos` hosts polled over SNMP. Gap: an HA pair's link is tracked up / down, but a role swap (active / standby failover) raises no failover alert, unlike an OPNsense CARP group. |
-| Appgate SDP | appliances, sites; appliance peer links | `/appliances/status` health, recorded per collection (scheduled, hourly by default, per-source interval or opt-out) | No | Uptime only (topology SLA targets) | Its devices can be imported into the inventory from the steps after adding the source (`/api/sources/{id}/import-devices`, see `docs/meraki-topology.md#after-adding-a-source`), as ICMP-only hosts. |
+| Cisco FTD / ASA via FMC | FTDs; uplinks, site-to-site tunnels, HA and cluster links | FMC snapshot status, recorded per collection (scheduled, hourly by default, per-source interval or opt-out) | No: the FMC REST API's site-to-site VPN health (`health/tunnelstatuses`, read today: `status`, `lastChange`, peers; `health/tunnelsummaries`: counts) has no latency, jitter, loss or byte counters; FTD SD-WAN application monitoring is a dashboard with no documented REST read found (gap, not implemented by guess). An FTD that is an inventory host gets ICMP latency and loss; synthetic probes are the alternative | Uptime only (topology SLA targets) | Full pipeline when the FTD is an inventory host. Its devices can be imported into the inventory from the steps after adding the source (`/api/sources/{id}/import-devices`, see `docs/meraki-topology.md#after-adding-a-source`), as `cisco_ftd` hosts polled over SNMP. Gap: an HA pair's link is tracked up / down, but a role swap (active / standby failover) raises no failover alert, unlike an OPNsense CARP group. |
+| Cisco Meraki | devices (MX/MS/MR/MG/MV/MT); uplinks, AutoVPN and IPsec tunnels | `devices/statuses`, `uplinks/statuses`, `appliance/vpn/statuses` in the org snapshot, recorded per collection (scheduled, hourly by default, per-source interval or opt-out), and between collections by a status read of the same three calls every 5 minutes by default (see Source status reads below) | Loss and latency per MX uplink (`devices/uplinksLossAndLatency`): each collection reads the five-minute windows since the newest stored sample (up to 6 hours, one org call per window), one sample per uplink and window; no jitter (Meraki reports none, none derived). AutoVPN tunnels: loss, latency, jitter (the worst `avg...` of the peer pair's uplink pairs) and traffic in / out (`usageSummary`) from `appliance/vpn/stats`, one sample per tunnel and 20-minute window (Meraki's usage aggregation; the newest window ends 30 minutes before the collection), one org call per window, same span as the uplinks. Third-party IPsec tunnels: none (the API reports AutoVPN peers only) | Uptime, latency, jitter (AutoVPN tunnels) and packet loss (topology SLA targets, evaluated server-side) | `docs/meraki-topology.md#uplink-loss-and-latency`, `docs/meraki-topology.md#autovpn-loss-latency-jitter-and-traffic`. Optional (`include_uplink_metrics`, `include_vpn_stats`, both on by default); a refused call is one collection warning. VPN stats: kilobytes taken as 1,000 bytes and jitter as milliseconds (the reference states neither). A source collected less often than every 6 hours keeps a gap before each read. Response shape checked against the Dashboard API reference, not a live organization. Its devices can be imported into the inventory from the steps after adding the source (`/api/sources/{id}/import-devices`, see `docs/meraki-topology.md#after-adding-a-source`), as ICMP-only hosts (ping latency, loss and SLA targets on the LAN address). Near-real-time alerts as well: assurance alerts polled every 60 s and an optional webhook receiver, persisted in `meraki_alerts` and raised server-side into `monitoring_alerts` / notification channels (`docs/meraki-alerts.md`). They alert; they do not feed the availability history or uptime %. |
+| Cato Networks | sites, Sockets and IPsec sites; Socket uplinks, tunnels | `accountSnapshot` connectivityStatus / operationalStatus / tunnel state, recorded per collection (scheduled, hourly by default, per-source interval or opt-out), and between collections by a status read of the sites query every 5 minutes by default (see Source status reads below) | RTT, jitter, loss and traffic per Socket WAN link (`accountMetrics`): each collection reads the five-minute buckets since the newest stored sample (up to 6 hours, one query per 50 sites); jitter and loss are the worse of Cato's upstream and downstream values; traffic from `bytesUpstream` / `bytesDownstream` (per second). IPsec site tunnels: traffic from the same query (matched by `ipsecInfo` Cato / site address, else role); RTT, jitter and loss stored only if Cato reports an RTT for the tunnel (not known) | Uptime, latency, jitter and packet loss (topology SLA targets, evaluated server-side) | `docs/cato-topology.md#wan-link-rtt-jitter-and-loss`. Optional (`include_link_metrics`, on by default); a refused query is one collection warning. An HA pair is one in `accountMetrics` (filed under the primary Socket's links). Not checked against a live account: link matching by interface id, else name; IPsec tunnel matching by `ipsecInfo`. Its devices can be imported into the inventory from the steps after adding the source (`/api/sources/{id}/import-devices`, see `docs/meraki-topology.md#after-adding-a-source`), as ICMP-only hosts, when the Socket reports a LAN address. |
+| AWS | instances, Transit Gateways, NAT and Direct Connect gateways; site-to-site VPN connections, Direct Connect circuits, VPC peerings, TGW/VGW attachments; managed services (RDS / Aurora instances, clusters and proxies, load balancers, VPC endpoints, EFS, ElastiCache, OpenSearch, MSK, Redshift and Redshift Serverless) | resource state fields in the account discovery, recorded by the hourly discovery loop; instances, VPN connections, TGW attachments, VPC peerings and Direct Connect connections and virtual interfaces also by a status read every 5 minutes by default (see Source status reads below) | No latency, jitter or loss: AWS publishes none for a VPN tunnel or Direct Connect connection (documented gap; a synthetic probe across the tunnel, `docs/service-monitoring.md`, is the alternative). Traffic: site-to-site VPN connections (CloudWatch `AWS/VPN` `TunnelDataIn` / `TunnelDataOut`, Sum, dimension `VpnId`) and Direct Connect connections (`AWS/DX` `ConnectionBpsIngress` / `ConnectionBpsEgress`, Average), five-minute periods over the last three hours, one `GetMetricData` call per region per discovery (optional, `cloudwatch:GetMetricData`) | Uptime only (topology SLA targets); latency / jitter / loss targets are no data | `docs/aws-topology.md#vpn-and-direct-connect-traffic`: a refused CloudWatch read is a measurement warning (removals still happen). Transit gateway attachment and Direct Connect virtual interface traffic not read (gap). AWS Health, CloudWatch alarms and EC2 status checks are read as alerts every 5 minutes (`docs/cloud-alerts.md`, see Vendor alert feeds below); they alert, they do not change the tracked state or uptime. Managed services are tracked as `service` entities by their state (`docs/meraki-topology.md#cloud-managed-services`); Classic Load Balancers report none and are not tracked. Amazon FSx file systems and ONTAP SVMs: state collected and shown in the VPC details, not tracked (gap: they are no service records yet). |
+| Azure | VMs, VPN gateways, firewalls, NAT gateways; VPN connections, ExpressRoute circuits, VNet peerings, gateway attachments; managed services (load balancers, application gateways, private endpoints) | provisioning / connection state fields in the account discovery, recorded by the hourly discovery loop; ExpressRoute circuits, gateway connections and VNet peerings also by a status read every 5 minutes by default (see Source status reads below) | No latency, jitter or loss: Azure Monitor has none for a gateway connection, VPN gateway or ExpressRoute circuit; Connection Monitor measures between user-configured agents, not a tracked entity (documented gap; synthetic probes, `docs/service-monitoring.md`, are the alternative). Traffic: gateway connections (`Microsoft.Network/connections` `BitsInPerSecond` / `BitsOutPerSecond`, Average) and ExpressRoute circuits (same metrics, Total over peerings and links), one-minute values averaged into five-minute buckets over the last three hours, metrics batch API (one call per type, region and 50 resources; optional, `Microsoft.Insights/Metrics/Read`) | Uptime only (topology SLA targets); latency / jitter / loss targets are no data | `docs/azure-topology.md#gateway-connection-and-expressroute-traffic`: a refused read is a measurement warning (removals still happen); public cloud only. Resource Health (Unavailable / Degraded) and fired Azure Monitor alerts (including Service Health and Resource Health alert rules) are read as alerts every 5 minutes (`docs/cloud-alerts.md`, see Vendor alert feeds below); they alert, they do not change the tracked state or uptime. Load balancers (provisioning state), application gateways (operational state) and private endpoints (provisioning and connection state): collected (each optional), shown in the VNet details and tracked as `service` entities (`docs/meraki-topology.md#cloud-managed-services`). |
+| GCP | instances, Cloud Routers, HA VPN gateways, Cloud NAT, Interconnects; HA VPN tunnels, Interconnect attachments, VPC peerings; managed services (load balancers, Private Service Connect endpoints and service attachments, Cloud SQL instances, Memorystore for Redis instances) | state fields in the project discovery, recorded by the hourly discovery loop (no status read yet: gap, see Source status reads below) | No: Cloud Monitoring has no latency, jitter or loss metric for an HA VPN tunnel or Interconnect attachment (documented gap; synthetic probes are the alternative). Its per-tunnel byte counters are not read (gap, see Tunnel traffic below) | Uptime only (topology SLA targets) | Load balancers (forwarding rules), Private Service Connect endpoints (connection status) and service attachments: collected (each optional), shown in the network details and tracked as `service` entities (`docs/meraki-topology.md#cloud-managed-services`). A load balancer and a service attachment have no state of their own: up while they exist unless a `backend_health` on the record says otherwise. Backend health (`backendServices.getHealth` / `regionBackendServices.getHealth`, optional section `backend_health`, at most 200 calls per discovery) is collected onto the load balancer record as `backend_health` (healthy / unhealthy / unknown) with `backend_health_groups`; target pool health is not read (gap). Cloud SQL instances (state RUNNABLE, SUSPENDED...) and Memorystore for Redis instances (state READY...) are collected (optional sections `cloud_sql_instances`, `memorystore_redis_instances`, through their own APIs) with the provider state as `status`. |
+| Palo Alto via Panorama | managed firewalls; uplinks, tunnels, HA links | Panorama snapshot status, recorded per collection (scheduled, hourly by default, per-source interval or opt-out) | No: path latency, jitter and loss exist only with the Panorama SD-WAN plugin (its Monitoring tab) and in PAN-OS device telemetry sent to Palo Alto; no XML API command for them was confirmed (gap, not implemented by guess). A firewall that is an inventory host gets ICMP latency and loss; synthetic probes are the alternative | Uptime only (topology SLA targets) | Full pipeline when the firewall is an inventory host. Its devices can be imported into the inventory from the steps after adding the source (`/api/sources/{id}/import-devices`, see `docs/meraki-topology.md#after-adding-a-source`), as `paloalto_panos` hosts polled over SNMP. Gap: an HA pair's link is tracked up / down, but a role swap (active / standby failover) raises no failover alert, unlike an OPNsense CARP group. |
+| Appgate SDP | appliances, sites; appliance peer links | `/appliances/status` health, recorded per collection (scheduled, hourly by default, per-source interval or opt-out) | No: `/appliances/status` reports appliance health and load, no latency, jitter or loss between appliances or to clients (documented gap; synthetic probes are the alternative) | Uptime only (topology SLA targets) | Its devices can be imported into the inventory from the steps after adding the source (`/api/sources/{id}/import-devices`, see `docs/meraki-topology.md#after-adding-a-source`), as ICMP-only hosts. |
 | OPNsense | the firewall, OpenVPN server instances; gateways (as uplinks), IPsec connections, WireGuard peers and OpenVPN client instances (as tunnels); CARP groups, one per interface and VHID (as links); the services the configuration enables (as services); the certificates in use and the CAs they depend on (as certificates) | `routes/gateway/status` (dpinger: `none` with monitor data up, `delay` / `loss` / `delay+loss` degraded, `down` / `force_down` down, no monitor data unknown), `ipsec/sessions/search_phase1` (SA or not) with `search_phase2` / `connections/search_child` (an SA whose configured child SAs are none installed: degraded), `wireguard/service/show` (`peer-status` online / stale / offline, else handshake age), `openvpn/service/search_sessions` (client state; server running or not), `diagnostics/interface/get_vip_status` (CARP role: MASTER / BACKUP up, DISABLED degraded, INIT down, MASTER / BACKUP degraded while demoted or in maintenance mode; a MASTER / BACKUP role change raises a failover warning), `core/service/search` (an enabled service that does not run is down; a service turned off is not listed, so its entity is removed and its alert resolved), `trust/cert/search` / `trust/ca/search` (24.7+; `config.xml` on older releases: a certificate's expiry tier, valid up, expiring / critical / expired degraded, never down; alerts per tier, see Certificate expiry below), recorded per collection (scheduled, hourly by default, per-source interval or opt-out) | Gateways: Yes (dpinger RTT as latency, RTT deviation as jitter, loss; stored per collection, raw for the monitoring retention and daily rollups for the SLA retention). Tunnels (IPsec connections, WireGuard peers, OpenVPN client instances) and OpenVPN servers: traffic in / out in bits per second, averaged between two readings of the byte counters (IPsec child SA `bytes-in` / `bytes-out`, WireGuard `transfer-rx` / `transfer-tx`, OpenVPN `bytes_received` / `bytes_sent`): every collection and, when the firewall is an inventory host, every monitoring poll (same API session as the health), against the last reading kept in `topology_traffic_counters`; no sample on a first reading, a counter reset, a rekeyed child SA or ended session (one poll interval lost), or a gap over three hours; stored the same way. Gap: a firewall that is not an inventory host is read by its hourly collections only, so its IPsec tunnels (child SAs rekeyed about hourly) rarely get a sample. No latency or loss for tunnels | Yes (topology SLA targets: uptime for every entity, latency / jitter / packet loss for gateways) | CARP VIPs (`diagnostics/interface/get_vip_status`) are shown in the firewall's details and tracked per CARP group; a VIP in INIT or a non-zero demotion is also an informational collection warning. Two sources sharing a VHID and virtual address are drawn as one HA cluster whose link status is display only (no pair-level split-brain alert: the two collections are not simultaneous). Full pipeline when the firewall is an inventory host. The firewall can be imported into the inventory from the steps after adding the source (`/api/sources/{id}/import-devices`), as an `opnsense` host polled over SNMP (no SSH driver). The ARP / NDP tables feed MAC tracking (the inventory host's ARP table) and the DHCP leases (ISC, Kea, Dnsmasq) feed IPAM as an `opnsense` DHCP server; neither is an availability entity. Health over the API, no SNMP profile needed (CPU from `top`'s CPU line, memory without the ZFS ARC, file systems, temperature, state table, uptime, load): shown in the firewall's details at every collection; for an inventory host also read at every monitoring poll (six calls, not the services) into the poll's CPU / memory / uptime (only where SNMP left them empty) and the `fw_*` metric samples, with built-in alerts for a file system at 90 % and a state table at 80 % of its limit, resolved when they clear (`docs/opnsense-topology.md#health-and-services`). Gaps: a firewall that is no inventory host keeps no health history (only collection warnings for a full disk or state table); no swap, mbuf or per-core CPU; health answer shapes checked against the OPNsense source only, not a live firewall. `docs/opnsense-topology.md`. |
 | Juniper / Arista / Fortinet / PAN-OS (inventory) | host, interfaces | SNMP + ICMP poll | Yes (ICMP) | Yes | Full pipeline. |
 | HPE Aruba AOS-CX / AOS-Switch (HP ProCurve) (inventory) | host, interfaces | SNMP + ICMP poll | Yes (ICMP) | Yes | Full pipeline. CPU and memory: HP `STATISTICS-MIB` / `NETSWITCH-MIB` on AOS-Switch, HOST-RESOURCES-MIB on AOS-CX. `docs/aruba-switches.md`. |
@@ -101,13 +105,54 @@ allocations of an `opnsense` IPAM source, next to the DHCP leases of its
 `opnsense` DHCP server; both are fed by the collection and never synced or
 pushed to (`docs/opnsense-topology.md#dns-names-and-dhcp-reservations`).
 
-Tunnel traffic: only OPNsense tunnels and OpenVPN servers report traffic
-today. Gap: the tunnels of Meraki (AutoVPN, third-party IPsec), Cato,
-FMC, Panorama, Appgate and the AWS, Azure and GCP VPN connections store no
-traffic (their collections read no per-tunnel byte counters or rates). The
-pipeline is generic: a normaliser that puts a `traffic` block (byte
-counters) or `in_bps` / `out_bps` metrics on an edge or node gets them
+Tunnel traffic: the API-collected tunnels and connections that report
+traffic (in / out bits per second, stored in the same topology metrics
+store, daily rollups and charts as OPNsense's) are OPNsense tunnels and
+OpenVPN servers (from byte counters), Cato Socket WAN links and IPsec site
+tunnels (`accountMetrics` `bytesUpstream` / `bytesDownstream`), Meraki
+AutoVPN tunnels (`appliance/vpn/stats` usage, 20-minute windows), AWS
+site-to-site VPN connections (CloudWatch `TunnelDataIn` / `TunnelDataOut`)
+and Direct Connect connections (`ConnectionBpsIngress` / `Egress`), and
+Azure gateway connections (site-to-site, VNet-to-VNet, ExpressRoute) and
+ExpressRoute circuits (Azure Monitor `BitsInPerSecond` / `BitsOutPerSecond`),
+the vendor's own buckets stored once each
+(`netcontrol/integrations/link_metrics.py`). Cisco IOS, IOS XE, ASA and
+FTD inventory hosts store per-peer IPsec rates as metric samples (see
+`docs/monitoring.md#cisco-ipsec-tunnels`). Gap: Meraki third-party IPsec
+peers (no statistics in `appliance/vpn/stats`), FMC, Panorama and Appgate
+tunnels, AWS transit gateway attachments and Direct Connect virtual
+interfaces, and the GCP HA VPN tunnels and Interconnect attachments
+(Cloud Monitoring has per-tunnel `vpn.googleapis.com/network/sent_bytes_count`
+/ `received_bytes_count` and Interconnect attachment byte counters; not
+read) store no traffic. The pipeline is generic: a
+normaliser that puts a `traffic` block (byte counters), `in_bps` /
+`out_bps` metrics or bucketed `metric_samples` on an edge or node gets them
 stored, rolled up and charted without further changes.
+
+### Source status reads
+
+A full collection of a topology source runs hourly by default, so an
+entity that goes down could take up to an hour to show as down. Between
+collections, each source with a status read gets one every
+`source_status_interval_seconds` (Settings > Monitoring, 300 s by default,
+never below the monitoring minimum interval, 0 off; a Meraki or Cato
+source can set its own in its edit form, `status_interval_seconds`). It
+asks only the calls that carry state, builds them with the vendor's own
+normaliser onto the last stored collection, and feeds the same
+availability tracker (transitions, uptime, root cause, mutes, alerts into
+`monitoring_alerts` / notification channels). It stores no snapshot and
+never adds or removes an entity (`netcontrol/routes/source_status.py`,
+`docs/monitoring.md#source-status-reads`).
+
+| Vendor / source | Status read | Calls per read | Notes |
+|---|---|---|---|
+| Cisco Meraki | Yes | `devices/statuses`, `uplinks/statuses`, `appliance/vpn/statuses` (3 organization calls, paginated) | Devices, uplinks, AutoVPN and third-party VPN tunnels. Same paced client as the alert poll. A refused uplink or VPN call is one warning (those keep their state); a refused device status call fails the read. |
+| Cato Networks | Yes | `accountSnapshot` sites query (1 GraphQL call; the reduced queries when the full one is refused, each one warning) | Sites, Sockets, WAN links and IPsec tunnels. |
+| AWS | Yes | Per region: `ec2:DescribeInstanceStatus` (`IncludeAllInstances`), `DescribeVpnConnections`, `DescribeTransitGatewayAttachments`, `DescribeVpcPeeringConnections`, `directconnect:DescribeConnections`, `DescribeVirtualInterfaces` | Instances, VPN connections (with tunnel telemetry), TGW / VGW attachments, VPC peerings, Direct Connect connections and circuits. Needs `ec2:DescribeInstanceStatus` (the discovery does not; the EC2 status alert feed does); an access-denied call is one warning. Not refreshed: managed services, NAT and Direct Connect gateways, gateway associations (discovery only). |
+| Azure | Yes | ExpressRoute circuits (list all), gateway connections of each resource group that has one, VNet peerings of each VNet that has one | Same `Microsoft.Network` read permissions as the discovery. Not refreshed: VMs, gateways, firewalls, NAT gateways, managed services (discovery only). |
+| GCP | No | None | Gap: a reduced read exists (`vpnTunnels.aggregatedList`, `interconnectAttachments.aggregatedList`, `instances.aggregatedList`) but is not wired yet; state changes with the hourly discovery. |
+| Cisco FMC, Palo Alto Panorama, Appgate SDP | No | None | Gap: the state comes from calls the collection makes per device (FMC device health and `health/tunnelstatuses`, Panorama per-firewall operational commands, Appgate `/appliances/status`); not split out of the collection yet. Their state changes with the collection; a firewall that is an inventory host is polled every 5 minutes. |
+| OPNsense | No | None | Gap: the status endpoints (`routes/gateway/status`, the tunnel and CARP status calls) are read by the collection only; a firewall that is an inventory host gets its health every monitoring poll. |
 
 ### Muting and removal of API-collected entities
 
@@ -141,7 +186,8 @@ certificate is replaced and removed; mutes apply.
 | Vendor / source | Certificates tracked | Source | Notes |
 |---|---|---|---|
 | OPNsense | Yes: certificates in use, and the CAs a tracked certificate or a service depends on; unused and user certificates are listed only | `trust/cert/search`, `trust/ca/search` (24.7+; the private keys in the answer are dropped at once), else the `<cert>` / `<ca>` of `config.xml` | Days left worked out at each collection; fixed thresholds. `docs/opnsense-topology.md#certificates`. |
-| Every other vendor (Cisco, Cato, AWS, Azure, Meraki, FMC, Panorama, Appgate, GCP, inventory hosts) | No | None | Gap. Candidates: AWS Certificate Manager (`ListCertificates`, `NotAfter`, `InUseBy`), Azure Key Vault / App Service certificates, the certificates an inventory host's HTTPS or SSL VPN presents (a TLS handshake check), FMC / FDM internal certificates. |
+| Inventory hosts, every vendor (Cisco IOS / IOS XE / NX-OS / ASA / FTD, Juniper, Arista, Fortinet, PAN-OS, Meraki and Cato devices in the inventory, OPNsense, APC ...) | Yes: the certificate each host presents on its management address on the configured TLS ports (443 by default; more per group and per host; a host or group can opt out) | A TLS handshake from the Plexus server, daily by default (`netcontrol/cert_inventory.py`, the certificate inventory); nothing sent after the handshake; hosts whose address awaits an admin's confirmation are not contacted | Server-side alerts into `monitoring_alerts` on the host: `cert_expiry` warning / critical / expired with configurable thresholds (30 / 7 days by default), each tier once, resolved when the renewed certificate is read; `cert_weak` (RSA under 2048 bits, SHA-1 / MD5 signature; info, can be turned off); `cert_changed` (off by default). No second expiry alert for a port a synthetic probe with certificate alerts watches, or an OPNsense certificate the tracker above alerts on. Manual entries for certificates no handshake reaches. Vendor-neutral: checked against invented local TLS servers in the tests, not a live device of each vendor. `docs/certificate-monitoring.md`. |
+| Cloud and controller certificates (Cato, AWS, Azure, Meraki, FMC, Panorama, Appgate, GCP) | No (a certificate an inventory host of these serves on its address is checked as above; a manual entry covers the rest) | None | Gap. Candidates: AWS Certificate Manager (`ListCertificates`, `NotAfter`, `InUseBy`), Azure Key Vault / App Service certificates, FMC / FDM internal certificates, VPN (IKE) and RADIUS (EAP) certificates, which no TLS handshake to the management address reads. |
 
 ### Hardware module health
 
@@ -287,12 +333,16 @@ hours, also across a restart of Plexus) and `ip_sla_down` (critical for a
 probe that gets no answer, warning for a result over the probe's own
 threshold, at two polls in a row)
 (`netcontrol/routing_health.py`;
-`docs/monitoring.md#eigrp-is-is-and-ip-sla`). Not run against a live
+`docs/monitoring.md#eigrp-is-is-and-ip-sla`). Cisco IPsec tunnels: one
+`vpn_down` per peer down (warning, at two polls in a row; seen-up memory
+7 days, also across a restart) (`netcontrol/ipsec_health.py`;
+`docs/monitoring.md#cisco-ipsec-tunnels`). Not run against a live
 device.
 
 | Vendor / platform | EIGRP | IS-IS | IP SLA | IPsec tunnels |
 |---|---|---|---|---|
-| Cisco (all inventory types) | CISCO-EIGRP-MIB `cEigrpPeerTable` (established peers only; keyed by VRF, AS and address) | ISIS-MIB `isisISAdjState`, else CISCO-IETF-ISIS-MIB `ciiISAdjState` (keyed by circuit and neighbor system ID) | CISCO-RTTMON-MIB `rttMonLatestRttOperSense`; `rttMonCtrlOperState` not active is not an alert | Gap: CISCO-IPSEC-FLOW-MONITOR-MIB `cipSecTunnelTable` lists active tunnels only (`cipSecTunStatus` always reads active), so a failed tunnel cannot be told from an idle one whose SAs expired. |
+| Cisco IOS, IOS XE, ASA, FTD | CISCO-EIGRP-MIB `cEigrpPeerTable` (established peers only; keyed by VRF, AS and address) | ISIS-MIB `isisISAdjState`, else CISCO-IETF-ISIS-MIB `ciiISAdjState` (keyed by circuit and neighbor system ID) | CISCO-RTTMON-MIB `rttMonLatestRttOperSense`; `rttMonCtrlOperState` not active is not an alert | CISCO-IPSEC-FLOW-MONITOR-MIB `cipSecTunnelTable` / `cikeTunnelTable` (active tunnels only) against the peers that should be up: seen up (vanished in use, or a VTI) and VTI peers in the newest configuration backup; idle on-demand crypto map peers never alert. One `vpn_down` per peer, feeding `vpn_tunnels_up` / `vpn_tunnels_down` over the SSH read; per-peer in / out and drop rates as metric samples (`docs/monitoring.md#cisco-ipsec-tunnels`). FTD support of the MIB is not documented by Cisco; ASA multiple context mode lacks it. |
+| Cisco NX-OS, IOS XR | As above | As above | As above | Not read (no crypto MIB) |
 | Juniper, Arista, PAN-OS, Fortinet, HPE Aruba, Netgear and any other SNMP platform | n/a | ISIS-MIB `isisISAdjState` | n/a | Not read |
 | APC UPS, ICMP-only; API sources | n/a | n/a | n/a | Tunnels of API sources are in their own availability tracking. |
 
@@ -345,6 +395,124 @@ restart a check that merges a table the device answers empty with another
 (a Catalyst's redundancy peer with its stack members) raises and resolves
 nothing until the third poll.
 
+### Layer 2: spanning tree and LACP
+
+The monitoring poll reads the spanning tree and the LACP port-channel
+members of an inventory host over SNMP and raises server-side alerts into
+`monitoring_alerts` / notification channels: `stp_root_change` (event,
+warning, one per host: the root bridge of an instance changed from the
+one remembered, or the root port changed; resolved an hour after the
+last), `stp_topology_storm` (warning, per instance: the topology change
+counter rose by 5 or more at two polls in a row), `lacp_member_down`
+(warning, per member: a port seen bundled left its bundle) and
+`lacp_bundle_degraded` (critical, per port-channel: down to its last
+member, or none). A member shut by an operator and a port never seen
+bundled raise nothing. The roots, members seen bundled and topology change
+counts are kept in the database across a restart (`netcontrol/layer2_health.py`;
+`docs/monitoring.md#spanning-tree-and-lacp-port-channels`). Each read has a
+switch in Settings > Monitoring. None of it has been run against a live
+device: the OIDs and LacpState bits are from the MIB texts, and the tests
+use invented rows in the MIBs' shape.
+
+| Vendor / platform | Spanning tree (BRIDGE-MIB) | LACP (IEEE8023-LAG-MIB) | Notes |
+|---|---|---|---|
+| Cisco IOS / IOS XE | VLAN 1 in the default context, each other operational VLAN (CISCO-VTP-MIB `vtpVlanState`) in its own (`community@vlan`, SNMPv3 context `vlan-<id>`), at most `stp_max_vlans` (16) | Yes | Gap: VLANs beyond the cap; MST instances other than the CIST. |
+| Cisco NX-OS | Default context only (VLAN 1 under PVST+) | Yes | Gap: per-VLAN trees (NX-OS maps VLANs to SNMP contexts by its own configuration). |
+| Cisco IOS XR | n/a (routers) | Yes | |
+| Cisco ASA / FTD | n/a | Gap | Not read: whether the firewalls answer IEEE8023-LAG-MIB is not confirmed. |
+| Juniper Junos | Default context (RSTP, or the MSTP CIST) | Yes | Gap: MSTI instances (IEEE8021-MSTP-MIB), VSTP. |
+| Arista EOS | Default context (MSTP CIST by default) | Yes | Gap: MSTI instances, Rapid-PVST per VLAN. |
+| HPE Aruba AOS-CX, AOS-Switch | Default context | Yes | Gap: MSTI instances. |
+| Netgear | Default context | Yes | |
+| Fortinet FortiOS | n/a (a FortiGate) | Yes | FortiSwitch has no device type of its own: its spanning tree is not read. |
+| Palo Alto PAN-OS | n/a | Gap | Not read (aggregate interfaces: not confirmed in the PAN-OS MIBs). |
+| Any other SNMP platform | n/a | Yes | |
+| Cisco Meraki and other API sources | Gap | Gap | The stored Meraki data holds the STP settings (RSTP on, bridge priorities) and port settings, no root, topology change or port-channel state; not read. |
+
+Not alerted on for any vendor: a port's role or state (blocking,
+discarding: what spanning tree does at any change, not a fault the MIB can
+tell). The topology STP scan (Settings > Discovery) records port state
+changes and, with a root policy per group and VLAN, raises
+`stp_unexpected_root_election`; the poll does not read those policies.
+
+### DHCP pool utilization
+
+Each pool's size, use and level are stored (`dhcp_pools`) with a sample
+per read (`dhcp_pool_samples`, monitoring retention), evaluated on the
+server against Settings > Monitoring (warning 80 %, critical 95 % or under
+5 free addresses, pools under 8 addresses only when full, 5 points of
+hysteresis) into `dhcp_pool` alerts (`netcontrol/dhcp_pools.py`;
+`docs/monitoring.md#dhcp-pool-utilization`). Poll-read pools alert as
+built-in checks; API-collected pools through `deliver_alert` (a host
+alert when matched to an inventory host, else the notification channels).
+None of the reads has been run against a live device or account: the
+shapes come from vendor documentation and the tests use invented samples
+in those shapes. DNS resolution is covered by the DNS synthetic probes
+(`docs/service-monitoring.md`).
+
+| Vendor / platform | Pool source | Status | Notes |
+|---|---|---|---|
+| Cisco IOS / IOS XE | `show ip dhcp pool` in the poll's SSH session, at the CLI read interval | Yes | Size = total - excluded, used = leased. SNMP (CISCO-IETF-DHCP-SERVER-MIB) not used: not implemented on most IOS XE releases. |
+| Cisco NX-OS, IOS XR, ASA / FTD | n/a | Gap | No pool read (NX-OS and IOS XR relay; ASA `show dhcpd` not parsed). |
+| Cisco Meraki MX / Z | `GET /devices/{serial}/appliance/dhcp/subnets` per appliance network | Yes | Switch (MS) DHCP servers not read. |
+| OPNsense | config.xml DHCPv4 ranges (ISC, Kea, Dnsmasq) counted against the collected leases | Yes | Needs the Config backup option for the ranges; IPv6 ranges not tracked. |
+| Kea, Windows DHCP, Infoblox (IPAM DHCP servers) | Scope counts of each IPAM sync | Yes | Only servers added under IPAM > DHCP. |
+| Cato | n/a | Gap | The API gives each site's DHCP range and a bounded known-host list, no lease or usage counter; not derived. |
+| AWS, Azure, GCP | n/a | n/a | No customer-run DHCP pools (the clouds assign addresses). |
+| Fortinet, Juniper, Arista, PAN-OS, Appgate, FMC, Panorama | n/a | Gap | Not read; the stored snapshots hold no pool usage. |
+
+### Wireless access points
+
+Each AP of a wireless controller host or Meraki organization is stored
+(`wireless_aps`) with its state, clients and radios, a sample per read
+(`wireless_ap_samples`, monitoring retention) and its state changes
+(`wireless_ap_transitions`, SLA retention: uptime % and outages per AP),
+evaluated on the server into `wireless_ap_down` (one per AP, one summary
+alert for a mass drop), `wireless_channel_util` and `wireless_ap_clients`
+(`netcontrol/wireless_health.py`; `docs/monitoring.md#wireless-access-points`).
+Controller APs are not inventory hosts and do not enter the topology
+availability tracker (it is keyed by integration source); their uptime is
+computed from their own transitions. Nothing was checked against a live
+controller or organization.
+
+| Vendor / platform | Source | AP state | Clients | Channel utilization | Notes |
+|---|---|---|---|---|---|
+| Cisco AireOS WLC | SNMP: AIRESPACE-WIRELESS-MIB, CISCO-LWAPP-AP-MIB | Yes (oper / admin status, absent = down) | Yes, per radio | Yes, per radio | |
+| Cisco Catalyst 9800 (IOS XE) | SNMP: the same tables | Yes (listed = joined, absent = down) | Yes if the load table answers | Yes if the load table answers | Which AIRESPACE tables each 9800 release answers is not confirmed. |
+| Cisco Meraki MR / CW | Organization wireless clients overview and channel utilization by device, in each collection | Yes (device status; down alerts through availability tracking) | Yes, per AP | Yes, per band (hour average) | Connection failure statistics not read. |
+| HPE Aruba ArubaOS controller | SNMP: WLSX-WLAN-MIB | Yes (up / down) | Yes, per radio | Yes, per radio | 6 GHz radios read as 2.4 / 5 GHz (band told from the channel). |
+| Aruba Instant, Aruba Central | n/a | Gap | Gap | Gap | Not read (no virtual controller MIB read, no Central API integration). |
+| Juniper Mist, Fortinet FortiAP, Ubiquiti, others | n/a | Gap | Gap | Gap | No integration. |
+| Cato, AWS, Azure, GCP | n/a | n/a | n/a | n/a | No wireless. |
+
+### QoS class statistics (queue drops)
+
+The monitoring poll reads the class-based QoS statistics of an inventory
+host over SNMP, on its own cadence (at most every
+`qos_poll_interval_seconds`, 300 by default, with the configuration cached
+for an hour), stores each class's offered, transmitted and dropped rates,
+drop % and queue depth as labelled metric samples with hourly and daily
+rollups, and raises server-side `qos_class_drops` alerts into
+`monitoring_alerts` / notification channels: one per host, interface,
+direction and class whose drops held at two reads in a row; a priority
+class (priority queue, or a name matching the priority globs) at any drop,
+critical; another class past 1 % of its offered bytes and 8 kb/s, warning;
+`class-default` not by default (`netcontrol/qos_health.py`;
+`docs/monitoring.md#qos-policy-monitoring`). Nothing was checked against a
+live device: the OIDs and index joins are from the MIB text, and the tests
+use invented rows in the MIB's shape.
+
+| Vendor / platform | Source | Status | Notes |
+|---|---|---|---|
+| Cisco IOS / IOS XE | CISCO-CLASS-BASED-QOS-MIB: service policies, object tree, policy / class names, priority queueing, class, queueing and police statistics (64-bit) | Yes | Nested (parent / child) policies; at most `qos_max_classes` (200) classes per host, the rest named as truncated. Control plane policies (CoPP) not read. |
+| Cisco NX-OS, IOS XR | n/a | Gap | Not asked: whether they answer the tables used (and with the same object tree) is not confirmed. |
+| Cisco ASA / FTD | n/a | Gap | ASA QoS is per-flow priority and policing, not in this MIB as far as confirmed; not read. |
+| Juniper Junos | n/a | Gap | JUNIPER-COS-MIB `jnxCosQstatTable` (per interface and queue: queued, transmitted, tail and RED drops) is one bounded table, but its queues are numbered, not named: the forwarding class names come from the class-of-service configuration tables, a second join not built. The MIB text was not retrieved to check the OIDs. |
+| Arista EOS | n/a | Gap | No per-queue drop table confirmed in the Arista MIBs retrieved (ARISTA-QUEUE-MIB not found); not read. |
+| HPE Aruba, Fortinet, PAN-OS, Netgear, others | n/a | Gap | No vendor queue table read. |
+| Cisco Meraki, Cato | n/a | n/a | Traffic shaping is configuration in their APIs, with no queue or drop statistics; out of scope. |
+| AWS, Azure, GCP | n/a | n/a | No customer-run queues. |
+
 ### Device restarts (polled uptime)
 
 Every SNMP-polled inventory host: a polled sysUpTime lower than the
@@ -386,15 +554,25 @@ reads), so down detection needs no per-vendor setup.
 
 | Source | Down alert | Root cause (unreachable behind) |
 |---|---|---|
-| Inventory hosts of every vendor (Cisco, Juniper, Arista, Fortinet, PAN-OS, HPE Aruba, Netgear, APC, OPNsense, ICMP-only and the rest) | Yes (`host_down`) | Yes, over CDP / LLDP / MAC-inferred links between inventory hosts |
-| API-collected entities (Meraki, Cato, FMC, Panorama, Appgate, OPNsense sources, AWS, Azure, GCP) | Yes, through the topology availability tracker (`netcontrol/integrations/availability.py`) | No (gap): a site down raises one alert per entity of it |
+| Inventory hosts of every vendor (Cisco, Juniper, Arista, Fortinet, PAN-OS, HPE Aruba, Netgear, APC, OPNsense, ICMP-only and the rest) | Yes (`host_down`) | Yes, over CDP / LLDP / MAC-inferred links between inventory hosts and the manual "depends on" parents of a host or its group |
+| Meraki | Yes, through the topology availability tracker (`netcontrol/integrations/availability.py`) | Yes: devices behind their link layer neighbors, else the network's primary appliance; uplinks and AutoVPN / third-party tunnels behind their appliance. Not derived: a switch whose uplink is missing from the link layer (behind the appliance instead) |
+| Cato | Yes, as above | Yes: Sockets behind their site, the secondary Socket of an HA pair behind the primary, WAN links and tunnels behind their Socket, a site behind the inventory hosts of its Sockets. Not derived: the hosts a site serves (not collected) |
+| AWS, Azure, GCP | Yes, as above | Partial: VPN connections, Direct Connect / ExpressRoute / Interconnect circuits and peerings behind a tracked gateway at their ends. Not derived: resources reachable only through a connection (the snapshot holds no such relation) |
+| OPNsense sources | Yes, as above | Yes: gateways, tunnels, OpenVPN servers, services, certificates and CARP groups behind the firewall; tunnels behind the gateways when every gateway is down. Not derived: which gateway a tunnel leaves through |
+| FMC, Panorama, Appgate | Yes, as above | Partial: uplinks, tunnels and HA / peer links behind their device; Appgate appliances behind their site. Not derived: managed devices behind their manager (not tracked) |
+| Inventory host <-> collected entity | | Yes: an entity matched to an inventory host (the same device) is behind it while it is reported down; the `host_down` message counts them |
+
+`netcontrol/integrations/entity_dependencies.py`,
+`netcontrol/routes/entity_root_cause.py`;
+`docs/monitoring.md#down-root-cause-of-collected-entities`. The neighbor
+alerts about a dead device (routing neighbor alerts naming one of its
+addresses, interface alerts on a link to it) are tied to its host down
+alert in the alert correlation (`netcontrol/neighbor_alerts.py`).
 
 Gaps for every vendor: a host whose poll raises an error or times out
 stores no poll row and keeps its last state, so the hosts behind it may be
-reported as root causes; the neighbor alerts about a dead device
-(`interface_down`, `bgp_peer_down`, `ospf_neighbor_down`) are not tied to
-its root cause; there is no manual "depends on" link for a site whose
-uplink is no CDP / LLDP neighbor in the inventory.
+reported as root causes; an inventory host cannot depend on a collected
+entity; collected entities are classified only at their own collection.
 
 ### Critical interfaces and per-interface rules
 
@@ -720,10 +898,18 @@ Monitoring > Security (`GET /api/monitoring/security-events`).
 ## Known gaps, priority order
 
 1. Latency / jitter / loss for more topology entities: OPNsense gateways,
-   Meraki uplinks (no jitter: Meraki reports none) and Cato Socket WAN
-   links report measurements today; Cato IPsec sites, the second Socket of
-   a Cato HA pair (Cato aggregates the pair), FMC, Panorama, Appgate and
-   cloud links do not.
+   Meraki uplinks (no jitter: Meraki reports none), Meraki AutoVPN tunnels
+   and Cato Socket WAN links report measurements today. Still open: Cato
+   IPsec site tunnels (`accountMetrics` traffic is stored; whether Cato
+   reports an RTT for them is not known), the second Socket of a Cato HA
+   pair (Cato aggregates the pair), Meraki third-party IPsec tunnels (no
+   statistics in the API), FMC and Panorama (SD-WAN path metrics have no
+   confirmed API read). Not exposed by the vendor, so documented gaps with
+   synthetic probes (`docs/service-monitoring.md`) as the alternative: AWS
+   VPN and Direct Connect, Azure gateway connections and ExpressRoute,
+   GCP HA VPN and Interconnect, Appgate. Tunnel traffic still missing for
+   FMC, Panorama, Appgate, GCP, AWS transit gateway attachments and Direct
+   Connect virtual interfaces (see Tunnel traffic above).
 2. Cloud security findings: AWS Inspector / Security Hub and Azure Defender
    for Cloud mapped onto the advisory and alert model.
 3. Cato Socket release-note import as a `cato-socket` advisory source.
@@ -754,16 +940,16 @@ Monitoring > Security (`GET /api/monitoring/security-events`).
    `security_events` store (OPNsense Suricata and Cato IPS events today):
    Cisco FTD intrusion events first, then AWS (GuardDuty, Network
    Firewall) and Azure (Firewall IDPS, Defender for Cloud alerts).
-9. Checks against live accounts: the Meraki uplink history, the Cato link
-   metrics and events feed and the AWS and Azure alert feeds were built
+9. Checks against live accounts: the Meraki uplink history and AutoVPN
+   statistics, the Cato link metrics (traffic and IPsec tunnel matching
+   too) and events feed, the AWS and Azure alert feeds and the AWS
+   CloudWatch and Azure Monitor tunnel traffic were built
    from the vendors' API references and sample answers; each page lists
    what was not checked against a live organization, account or
    subscription.
-10. Polled routing and optics gaps: IPsec tunnels on Cisco
-    (CISCO-IPSEC-FLOW-MONITOR-MIB lists active tunnels only, so a failed
-    tunnel looks like an idle one; needs the configured peers, from the
-    configuration or a crypto MIB with a configured-tunnel table), OSPFv3
-    neighbors, optics on FortiOS, AOS-CX and Netgear (no light-level table
+10. Polled routing and optics gaps: OSPFv3 neighbors, Cisco IPsec
+    tunnels on NX-OS and IOS XR (no crypto MIB) and an on-demand crypto
+    map tunnel that fails after its traffic had stopped (reads as idle), optics on FortiOS, AOS-CX and Netgear (no light-level table
     in the MIBs retrieved), Juniper multi-lane optic alarms
     (`jnxDomCurrentLaneTable`), and the PoE port of an interface (not in
     POWER-ETHERNET-MIB).
@@ -773,8 +959,44 @@ Monitoring > Security (`GET /api/monitoring/security-events`).
     PAN-OS, which need each vendor's system log reference; the matching
     vendor trap MIBs (Juniper, Arista, HPE Aruba, PAN-OS). See the Known
     gaps of `docs/syslog-rules.md` and `docs/snmp-traps.md`.
-12. Down root cause beyond inventory hosts: the API-collected entities
-    (Meraki, Cato, AWS, Azure and the rest) alert on down with no
-    unreachable-behind logic, and inventory hosts have no manual "depends
-    on" link or correlation of the neighbor alerts naming a dead device
+12. Down root cause beyond inventory hosts: manual "depends on" parents
+    (host and group), the vendor hierarchies of the collected entities,
+    the inventory host matched to an entity and the correlation of the
+    neighbor alerts are done. Remaining: cloud resources behind a VPN /
+    Direct Connect / ExpressRoute connection (no relation in the cloud
+    snapshots), the OPNsense gateway a tunnel uses, FMC / Panorama devices
+    behind their manager, an inventory host depending on a collected
+    entity, and classifying collected entities between their collections
     (see Host down and unreachable hosts above).
+13. Layer 2 beyond the standard tables: MSTP instances other than the
+    CIST (IEEE8021-MSTP-MIB), per-VLAN trees on NX-OS, Arista Rapid-PVST
+    and Juniper VSTP, the PVST+ VLANs beyond the cap, the poll checking the
+    topology scan's intended-root policies, LACP on ASA / FTD and PAN-OS,
+    FortiSwitch (no device type), and Meraki switch STP / port-channel
+    state (the API's settings only are stored). Nothing was checked
+    against a live device.
+14. Certificates beyond the TLS handshake to an inventory host's
+    management address: VPN PKI (IKE) and RADIUS (EAP) certificates, cloud
+    certificate stores (AWS Certificate Manager, Azure Key Vault) and FMC /
+    FDM internal certificates are manual entries only; a device speaking
+    only TLS 1.0 or ciphers the server's OpenSSL refuses has no
+    certificate read.
+15. Wireless beyond AP state, clients and channel utilization: rogue AP
+    detection, interference alerts (Meraki non-Wi-Fi utilization is read,
+    not alerted), an AP map overlay on the topology, Aruba Instant and
+    Aruba Central, other wireless vendors (Mist, FortiAP), Meraki
+    connection failure statistics, AP software versions in the version
+    tracker, and a check against a live controller (the 9800's AIRESPACE
+    table support above all). See Wireless access points above.
+16. QoS class statistics beyond Cisco IOS / IOS XE: Juniper
+    (`jnxCosQstatTable` with the forwarding class names), NX-OS and IOS XR
+    (once their support of the class-based QoS tables is confirmed),
+    Arista and the other vendors; control plane (CoPP) policies; DSCP
+    marking validation (traffic arriving with the marking its class
+    expects); per-class user alert rules (built-in thresholds only, plus
+    the whole-host `qos_drop_pct_max` and `qos_priority_drop_bps` rule
+    metrics); and a check against a live device. See QoS class statistics
+    above.
+17. DHCP pool usage for Cato sites (no lease counter in the API), Fortinet
+    and Juniper DHCP servers, Meraki switch DHCP servers and DHCP lease
+    churn (see DHCP pool utilization above).

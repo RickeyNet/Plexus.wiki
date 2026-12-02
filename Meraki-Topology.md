@@ -245,6 +245,50 @@ belong to no inventory group).
   side. An inventory host matched to an integration's device counts as that
   integration.
 
+### Status overlay
+
+**View > Status Overlay** marks problems on the map. It reads one request,
+`GET /api/topology/overlay/status`, again every 60 seconds while it is on
+(and on **Refresh**); there is no faster loop.
+
+Findings (the coloured ring and glow of a node, and of the links to it):
+open configuration drift, the worst finding of the latest audit run and
+open interface error events: red for critical, orange for high, amber for
+medium or drift, cyan for low or info. The tooltip lists the counts.
+
+Monitoring state, drawn as marks beside the node, each with its own shape so
+it reads without colour:
+
+| Mark | Meaning |
+|---|---|
+| Red disc with a cross (bottom right), red ring | The host is down and is the root cause (see [Host down and unreachable hosts](Monitoring#host-down-and-unreachable-hosts)); an integration device its source reports down |
+| Grey disc with `?` (bottom right), the node dimmed | Unreachable behind a down host; the tooltip and the details pane name the host it is behind |
+| Amber disc with `!` (bottom right), amber ring | An integration device its source reports degraded |
+| Pill with a count (top right) | Open monitoring alerts. The colour is the worst severity, and `!!` (critical) or `!` (warning) after the count says it without colour; an outlined pill counts acknowledged alerts whose condition is still there, when there is no unacknowledged one |
+| Grey disc with pause bars (bottom left) | Alerts suppressed for every metric (**Configure > Suppressions**), or the device muted (integrations). A [maintenance window](Maintenance-Windows) open for the host's group is named in the tooltip and the details pane; it gates changes and does not mute alerts, so it has no mark |
+| Red dotted link, `[DOWN]` in its label | An end of the link read down (oper down, not admin down) at its last poll |
+| Wider link, `[CRITICAL]` in its label | An end of the link is a critical interface |
+
+Clicking the alert pill or the down / unreachable mark opens **Monitoring >
+Alerts** filtered to that host (`/monitoring/alerts?host=<id>`, acknowledged
+alerts included). The details pane of a node starts with the same state,
+one line per fact, and an **Open the alerts of this device** link; for an
+integration device the link opens its source's problems on **Monitoring >
+Availability**. A link's tooltip lists its down and critical interfaces and
+its open per-interface alerts (critical interface down, per-interface rules).
+The legend shows each mark while the overlay is on.
+
+Limits:
+
+- Only inventory hosts have alerts on the map; an integration device has its
+  state alert (1 while it is open) and its mute.
+- A link's state is read for its ends that are inventory hosts with an SNMP
+  interface table; a neighbor that is not an inventory host has none.
+- A user limited to some inventory groups sees the state of their hosts and
+  of the links between them only, and no integration devices (as on the map).
+- A partial suppression (some metrics) does not mute the node; the details
+  pane lists the metrics.
+
 ### Device details
 
 Click a Meraki device and pick a tab. A security appliance also shows its
@@ -353,6 +397,8 @@ security advisories. See [software-versions.md](Software-Versions-and-Vulnerabil
 | Switch ports (VLAN, trunk, PoE, STP guard), optional live status | Organization switch ports, per-switch port statuses |
 | Switch SVIs, static routes, OSPF, stacks, STP priorities | Switch routing and network switch settings |
 | SSIDs (auth mode, VLAN) | Wireless SSIDs (pre-shared keys are never collected) |
+| MR access points: clients online now, channel utilization per band over the last hour (option *Wireless*, `include_wireless`) | Organization wireless clients overview and channel utilization by device, two calls (see [below](#wireless-access-points)) |
+| DHCP subnets of the appliances, used and free counts (option *DHCP subnets*, `include_dhcp_subnets`, on by default) | `GET /devices/{serial}/appliance/dhcp/subnets`, one call per appliance network (the warm spare primary, at most 500 per collection); kept as [DHCP pools](Monitoring#dhcp-pool-utilization) with history and exhaustion alerts. Not checked against a live organization |
 
 Meraki has no API for an appliance's live routing table, so the *Effective
 routes (derived)* table is assembled from the sources above and labelled as
@@ -446,6 +492,12 @@ limit collection to networks with certain tags or names, or turn off data you
 do not need (per-device LLDP/CDP and live port status are the most expensive)
 in the organization's settings. Lower *API requests per second* if other
 tools share the organization's API budget.
+
+Plexus itself counts as one consumer: a collection, a compliance scan and
+the alert poll of one organization take their requests from one schedule,
+so running at the same time they stay inside *API requests per second*
+together. When Meraki answers HTTP 429, all of them wait for its
+`Retry-After`, not only the request that was refused.
 
 Endpoints that do not apply to a network (for example VLANs on a network with
 VLANs disabled) are skipped silently. Anything else that fails - such as an
@@ -595,6 +647,16 @@ VNets, the FMC, Panorama, Appgate collective and Cato PoP and backbone nodes
 managed by) and Meraki networks (their status is only the worst of their
 devices').
 
+An entity that goes down behind another down entity of its source (a
+Meraki network's switches and access points behind its appliance or the
+upstream switch the stored link layer shows, a Cato site's Sockets and
+tunnels behind the site, a tunnel behind its device, a cloud VPN
+connection behind its gateway) or behind the inventory host it is matched
+to raises no alert of its own: the root cause's alert names it, and it
+alerts on its own if it stays down after the root cause recovers. See
+[Down root cause of collected entities](Monitoring#down-root-cause-of-collected-entities)
+for every vendor's relations.
+
 ### Uplink loss and latency
 
 With the **Uplink loss and latency** option (`include_uplink_metrics`, on by
@@ -630,6 +692,85 @@ window. A source collected less often than every 6 hours keeps a gap
 before each read. The spacing of Meraki's points is not documented; the
 windows are averaged whatever their number. Not checked against a live
 organization.
+
+### AutoVPN loss, latency, jitter and traffic
+
+With the **AutoVPN loss, latency, jitter and traffic** option
+(`include_vpn_stats`, on by default) each collection reads
+`GET /organizations/{organizationId}/appliance/vpn/stats` (Dashboard API
+v1, `getOrganizationApplianceVpnStats`; `t0` / `t1`, `perPage` 300). Meraki
+returns, per network and AutoVPN peer network, the usage
+(`usageSummary.receivedInKilobytes` / `sentInKilobytes`) and, per uplink
+pair (`senderUplink`, `receiverUplink`), the average, minimum and maximum
+latency (`avgLatencyMs`...), loss (`avgLossPercentage`...), jitter
+(`avgJitter`...) and MOS. Its usage comes from 20-minute aggregates and
+"very recent windows may return 0", so:
+
+- the collection reads 20-minute windows (on whole 20 minutes, the newest
+  ending at least 30 minutes before the collection) over the same span as
+  the uplink loss and latency (the time since the newest uplink sample, up
+  to 6 hours): one organization call per window and per 300 networks, 3 to
+  4 for an hourly collection, at most 18;
+- each AutoVPN tunnel gets one sample per window, as its first network
+  reports it (the peer's report, in and out swapped, when that one has
+  none): latency, loss and jitter the worst `avg...` of its uplink pairs
+  (a tunnel is as good as its worst path), jitter taken as milliseconds
+  (the reference gives no unit), and the traffic in / out in bits per
+  second (`receivedInKilobytes` / `sentInKilobytes` x 8,000 over the
+  window's seconds; kilobytes taken as 1,000 bytes). MOS is not stored;
+- the samples are stored by availability tracking at the window's end
+  time, each window once, kept in the daily rollups and evaluated by the
+  SLA targets of the tunnels (`latency`, `jitter`, `packet_loss`) on the
+  server; the newest window shows in the tunnel's details (*Loss / latency
+  / jitter / traffic*).
+
+Only AutoVPN (Meraki to Meraki) tunnels have statistics; a non-Meraki IPsec
+peer has none in this API (gap: its tunnel is tracked up / down only). A
+refused or failed call is one collection warning (scope *vpn stats*); a
+refused first window costs one call. Not checked against a live
+organization.
+
+### Wireless access points
+
+With the **Wireless** option (`include_wireless`, on by default) and at
+least one MR (or CW) access point in the organization, each collection
+makes two more organization calls, never one per AP:
+
+- `GET /organizations/{organizationId}/wireless/clients/overview/byDevice`
+  (`getOrganizationWirelessClientsOverviewByDevice`, `perPage` 1000):
+  per AP `serial` and `counts.byStatus.online`, the clients connected now;
+- `GET /organizations/{organizationId}/wireless/devices/channelUtilization/byDevice`
+  (`getOrganizationWirelessDevicesChannelUtilizationByDevice`, `perPage`
+  1000, `timespan` 3600, `interval` 3600): per AP and band (`2.4`, `5`,
+  `6`) the Wi-Fi, non-Wi-Fi and total utilization in percent, averaged
+  over the last hour.
+
+Both need the `wireless:telemetry:read` scope (any API key with read
+access). A refused call is one collection warning (scope *org*). Each AP
+is kept with its device status (online / alerting: joined, offline: down,
+dormant: unknown), clients and the total utilization of each band under
+Monitoring > [Wireless](Monitoring#wireless-access-points), with a
+sample per collection; an MR removed from the organization is forgotten
+at the next collection. A band at or over the **Channel utilization alert
+%** for the **Busy reads in a row** collections, or an AP over the
+**Clients per AP alert**, alerts once when it starts (a monitoring alert
+on the matched inventory host, else the notification channels); an MR
+going down alerts through availability tracking and the Meraki alerts, as
+before. Connection failure statistics are not read (another call per
+network). Not checked against a live organization.
+
+### Tunnel and circuit traffic of the clouds
+
+AWS site-to-site VPN connections and Direct Connect connections get their
+traffic from CloudWatch at each discovery
+([AWS](AWS-Topology#vpn-and-direct-connect-traffic)); Azure gateway
+connections (site-to-site, VNet-to-VNet, ExpressRoute) and ExpressRoute
+circuits from Azure Monitor
+([Azure](Azure-Topology#gateway-connection-and-expressroute-traffic)).
+Each is stored like the buckets above (five minutes, each once) and shows
+under **Monitoring > Availability > Integrations and cloud** with the
+average traffic and the chart. Neither cloud reports a latency, jitter or
+loss for these connections.
 
 ### Cloud managed services
 
