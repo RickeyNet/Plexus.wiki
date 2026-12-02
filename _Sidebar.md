@@ -90,6 +90,7 @@
 - [Certificate Monitoring](Certificate-Monitoring)
 - [Software Versions and Vulnerabilities](Software-Versions-and-Vulnerabilities)
 - [Ubuntu Host Monitoring](Ubuntu-Host-Monitoring)
+- [Linux Server Monitoring](Linux-Server-Monitoring)
 - [Hardware Lifecycle](Hardware-Lifecycle)
 - [Hardware Inventory](Hardware-Inventory)
 - [Alert Notification Channels](Alert-Notification-Channels)

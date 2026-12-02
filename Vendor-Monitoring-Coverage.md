@@ -95,6 +95,7 @@ no poll row, availability transition or alert, and its SLA shows no data.
 | Netgear smart switches and access points (inventory) | host, interfaces | SNMP + ICMP poll (`netgear_smart`, `netgear_ap`, no SSH: no command line) | Yes (ICMP) | Yes | Full pipeline over SNMP. An access point answers SNMP only when it is enabled in standalone mode; one that offers none is ICMP only. No wireless client or radio data. |
 | APC Smart-UPS through a Network Management Card (inventory) | host (the card's interface), UPS battery and output state | SNMP + ICMP poll (`apc_ups`, no SSH driver: the card's command line is used only by the Upgrades tool); PowerNet-MIB battery status, capacity, runtime, replace indicator, temperature, output status, load and voltage, input voltage and frequency, last transfer cause, and the card's temperature probe; plus the card's SNMP traps (v1 / v2c, and SNMPv3 with the host's SNMPv3 poll user, decoded on arrival) | Yes (ICMP) | Yes | Full pipeline over SNMP. The UPS state is stored per host (`host_vendor_status`), kept as metric samples with hourly / daily rollups, and raises server-side alerts into `monitoring_alerts` / notification channels: on battery, battery low / fault / not present / needs replacing, output off or on bypass, overload, battery temperature (warning 40 °C, critical 50 °C), each resolved when it clears (`netcontrol/integrations/apc/snmp.py`). Traps: Yes. A PowerNet-MIB trap from an `apc_ups` host raises or resolves the same alerts at once (same dedup keys as the poll; communication lost / established too) and triggers an immediate re-poll of the host (`netcontrol/integrations/apc/traps.py`). No CPU or memory (none to read). A trap is acted on only with the community stored for the host (SNMPv3: authenticated with the host's SNMPv3 poll user, exact security level, replay-checked) and from the host's own address (the v1 agent address only through an inventory source). Gaps: outlet groups, humidity and the per-module tables of a parallel / three-phase UPS are not read. `docs/apc-ups.md`. |
 | ICMP-only hosts | host | ICMP | Yes | Yes | |
+| Ubuntu LTS, RHEL, Rocky Linux, Fedora, Arch / Omarchy (inventory server agent) | server agent, configured mounts and systemd services, Docker containers | Agent heartbeat, Linux resource reads, systemd and Docker state | No agent latency/loss/jitter; use inventory ICMP | Agent state does not feed SLA; use inventory ICMP or synthetic probes | CPU, memory and disk feed the metrics pipeline and rollups. Heartbeat, disk, service and container warnings use monitoring alerts and notification channels. Latest OS/kernel, updates and firewall posture are shown per host. Ubuntu uses Canonical OVAL, RPM distros use their enabled repositories' DNF security advisories, and Arch uses Arch Security Tracker. Optional local Trivy. No firmware tracker or CVE alerts; heartbeat is not host availability. [Linux server monitoring](Linux-Server-Monitoring). |
 | Ubuntu LTS (local Plexus server) | Docker containers on the local system daemon | Periodic read of Docker lifecycle and health-check state | No | No | Latest read only, not a topology or inventory status source. Release, kernel, APT updates, UFW and automatic-upgrade posture are shown in Settings → System. Ubuntu CVEs use Canonical OVAL package rules; optional Trivy scans local container images. No device firmware version history, availability rollups, alert routing or SLA evaluation for these readings. Use a [synthetic probe](Service-Monitoring) for Plexus service uptime and alerts. See [Ubuntu host monitoring](Ubuntu-Host-Monitoring). |
 
 Firewall rule posture: only OPNsense is checked today. A new config.xml
@@ -526,6 +527,44 @@ use invented rows in the MIB's shape.
 | HPE Aruba, Fortinet, PAN-OS, Netgear, others | n/a | Gap | No vendor queue table read. |
 | Cisco Meraki, Cato | n/a | n/a | Traffic shaping is configuration in their APIs, with no queue or drop statistics; out of scope. |
 | AWS, Azure, GCP | n/a | n/a | No customer-run queues. |
+
+### Route tables
+
+Every stored route table capture of an inventory host (the SSH part of the
+monitoring poll, the topology inventory collection, the OPNsense
+collection) is parsed with the path trace's route parser of its platform
+and compared with the capture before it: each prefix added, withdrawn or
+changed (next hops, protocol, administrative distance, metric) is a row of
+`route_changes` (kept for the monitoring `retention_days`), and
+server-side alerts go into `monitoring_alerts` / notification channels:
+`route_withdrawn` (a watched prefix missing, a default route lost),
+`route_next_hop_changed` (a watched prefix on another next hop),
+`route_mass_withdrawal` and `route_churn` over their thresholds
+(`netcontrol/route_monitor.py`; `docs/monitoring.md#route-table-monitoring`).
+The memory the rules need is kept through a restart (`health_memory`).
+Tests read each platform's sample capture from the path trace tests; nothing
+was checked against a live device.
+
+| Vendor / platform | Table source | Parsed into history | Distance / metric | Status | Notes |
+|---|---|---|---|---|---|
+| Cisco IOS / IOS XE | SSH `show ip route` + `show ip route vrf *` | Yes | Yes | Yes | |
+| Cisco NX-OS | SSH `show ip route` + `vrf all` | Yes (best paths, ECMP) | Yes | Yes | |
+| Cisco IOS XR | SSH `show route` + `vrf all` | Yes | Yes | Yes | |
+| Cisco ASA / FTD | SSH (LINA) `show route` | Yes | Yes | Yes | No VRFs. An FTD read only through FDM or FMC (no SSH credential) has no capture, so no history (gap). |
+| Arista EOS | SSH `show ip route` + `vrf all` | Yes | Yes | Yes | |
+| Juniper Junos | SSH `show route` (every routing instance) | Yes | Preference as the metric when no metric is printed | Yes | |
+| Fortinet FortiOS | SSH `get router info routing-table all` | Yes | Yes | Yes | No summary command: the whole table is read at every SSH read. |
+| HPE Aruba AOS-CX, AOS-Switch | SSH `show ip route` (+ `all-vrfs` on AOS-CX) | Yes | Metric only | Yes | |
+| OPNsense | Routing table over the OPNsense API (collection) | Yes | n/a | Yes | Read at each collection, not each poll. |
+| Netgear | SSH `show ip route` | Read with the IOS parser | As printed | Partial | Not checked against a sample of its own. |
+| Palo Alto PAN-OS | SSH `show routing route` (stored) | No: no parser | n/a | Partial | Only `route_churn` from the route count; watched prefixes, withdrawals and next hops are a gap until a PAN-OS route parser exists. |
+| Any SNMP-only host | n/a | No | n/a | Gap | `inetCidrRouteTable` / `ipCidrRouteTable` are not walked; a host with no SSH read has no table. |
+| Cisco Meraki, Cato | Routes in the topology snapshot (path trace) | No | n/a | Gap | Route changes of API sources are not in this history; their alerts are keyed to inventory hosts. |
+| AWS, Azure, GCP | VPC / VNet route tables in the topology snapshot (path trace) | No | n/a | Gap | Cloud route tables are configuration read at each collection; a diff of them and its alerts are not built (alerts here are keyed to inventory hosts). |
+
+Gaps for every vendor: AS paths (not in the captures: no hijack or AS-path
+anomaly detection), IPv6 tables on the Cisco family where only `show ip
+route` is read.
 
 ### Device restarts (polled uptime)
 
@@ -1014,3 +1053,9 @@ Monitoring > Security (`GET /api/monitoring/security-events`).
 17. DHCP pool usage for Cato sites (no lease counter in the API), Fortinet
     and Juniper DHCP servers, Meraki switch DHCP servers and DHCP lease
     churn (see DHCP pool utilization above).
+18. Route table history beyond the SSH captures of inventory hosts: a
+    PAN-OS route parser, SNMP `inetCidrRouteTable` for hosts with no SSH
+    read, IPv6 tables on the Cisco family, AS paths (hijack and AS-path
+    anomaly detection), and the route tables of API sources (AWS and Azure
+    route tables first, then Meraki, Cato and GCP) with alerts not keyed to
+    an inventory host. See Route tables above.
