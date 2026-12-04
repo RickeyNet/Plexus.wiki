@@ -207,6 +207,37 @@ time it is used and keeps only the reference. Non-admin users see only the
 providers an admin opened to personal credentials. See
 [Secrets providers](Secrets-Providers).
 
+**A credential the server cannot read:** stored passwords are encrypted with
+the install's key file, `netcontrol.key`. A database moved to another
+install without that file (for example from a run from source to Docker
+Compose, which keeps its own key in the `plexus-db` volume) holds passwords
+the new install cannot decrypt. A launch with such a credential is refused,
+and a job already queued with one fails, both with `Credential check failed:
+Failed to decrypt credential - the encryption key may have changed`. Edit
+the credential and enter the password again, or put the original key file in
+place (see [Deployment](Deployment-Guide#backups)).
+
+### Deleting a credential
+
+**Delete** first shows where the credential is used, each kind with a
+link to the page that owns it:
+
+- **Queued or running jobs** block the delete. The dialog names them and
+  offers only **Close**: cancel them on the Jobs page or wait for them to
+  finish, then delete the credential.
+- **Deleted with it:** configuration backup policies, compliance profile
+  assignments and deployments that use it.
+- **Kept, without this credential:** finished jobs keep their history and
+  lose the credential (a retry then uses the default credential), and git
+  sources, sync connections and inventory groups that remember it for
+  discovery keep their settings without it.
+- **Stops working until you choose another credential:** hosts read through
+  the FDM API, lab devices, upgrade campaigns that are not finished, and the
+  default or service credential setting.
+
+A credential nothing uses gets the plain question. Records outside the
+inventory groups you may see are counted, not named.
+
 **Secret Variables:** choose **+ New Secret** and enter **Name**, **Value**
 and **Description (optional)**. An instruction set uses the value with
 `{{secret.NAME}}`. The name may use letters, digits, `_` and `-`, starts with
@@ -314,11 +345,20 @@ only **Run and commit**, with a warning. After launch the job output opens.
 
 **View Output** on a job row opens the job window. It shows a **Dry run** or
 **Commit** badge, the status, the job's inputs (secret inputs by name only)
-and the log. While the job is queued or running
-the log streams in and the window shows **Streaming**. An early log line
+and the log. The status follows the job while the window is open: a queued
+job shows **Waiting to start**, and the log says whether every job slot is
+in use; once the job runs the window shows **Streaming** and the log
+streams in. An early log line
 states the mode (`DRY-RUN` or `LIVE MODE`). When the job ends a `[Job Complete]` line appears,
 with the status the job ended in. For the
 stream protocol see [WebSocket usage](WebSocket-Usage).
+
+A device that takes long over one step is not silent: every 30 seconds
+without a new line, the built-in tasks add
+`Still waiting for <device> to answer`, with the time so far. With **Log the
+device session** on, that line ends with the device's last output, which
+shows what the device is waiting for (see
+[Device sessions of the built-in tasks](#device-sessions-of-the-built-in-tasks)).
 
 ### The summary at the end of the log
 
@@ -349,7 +389,7 @@ The buttons at the bottom of the window:
 | Button | Shown when | What it does |
 |---|---|---|
 | **Copy Output** | There is output | Copies the log as text. |
-| **Cancel Job** | Awaiting approval, queued or running | Stops the job after you confirm. |
+| **Cancel Job** | Awaiting approval, queued or running | Stops the job after you confirm. The log ends with `Job cancelled by user`. |
 | **Retry** | Failed, partial, cancelled or denied | Starts a new job with the same task, targets, credential, instructions, inputs, priority and mode. A partial job runs again on all its devices, the ones that finished included. Dependencies are not copied. A task that requires approval asks for it again. |
 | **Run Live** | A finished dry run | Starts the same new job as **Retry**, but live, after you confirm. |
 
@@ -422,7 +462,7 @@ the jobs it waits for.
 | `running` | Blue, with a live dot | Running now. |
 | `success` | Green | Finished, and no device failed. |
 | `partial` | Amber | A Python task finished on some devices and failed on others. The [summary](#the-summary-at-the-end-of-the-log) at the end of the log names the failed ones. |
-| `failed` | Red | A Python task raised an error outside its devices, or devices failed and none finished. An Ansible task failed on any host. Or setup failed: no credential, a missing secret, no hosts. |
+| `failed` | Red | A Python task raised an error outside its devices, or devices failed and none finished. An Ansible task failed on any host. Or setup failed: no credential, a missing secret, no hosts. Or a job it depends on did not succeed. |
 | `cancelled` | Grey | Stopped by a user. |
 | `denied` | Red | Its approval was denied. It never ran. |
 
@@ -452,9 +492,13 @@ days** or **Last 30 days**.
   the time a device gets to answer, see
   [Device sessions of the built-in tasks](#device-sessions-of-the-built-in-tasks).
 - **Dependencies.** A job with **Depends On** waits until every listed job
-  has status `success`. If one fails, ends as `partial` or is cancelled, the job stays queued
-  until you cancel it. While it waits at the front of the queue, the jobs
-  behind it wait too.
+  has status `success`. While it waits, the jobs behind it in the queue
+  start as usual. If one of the listed jobs fails, ends as `partial`, is
+  cancelled or is denied, the job can never start: it ends as `failed`, with
+  a log line that names that job and its status
+  (`Not started, because a job it depends on did not succeed: #118 (failed)`).
+  A job that depends on it fails the same way. **Retry** starts it again
+  without its dependencies.
 - **Credentials are personal.** Each user sees and uses only the
   credentials they created; admins too. The default credential works only
   for the user who owns it.
