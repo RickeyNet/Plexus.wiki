@@ -1579,6 +1579,7 @@ Alerts come from these sources:
 | Alert rules (a rule on a per-interface metric: one alert per interface) | the rule's metric | the rule's severity |
 | SLA targets (of hosts, and of integration entities such as OPNsense gateways) | `sla_<metric>` | see [SLA monitoring](SLA-Monitoring) |
 | A configuration change of an OPNsense firewall that made a filter rule any-to-any or shadowed | `opnsense_rule_any_any`, `opnsense_rule_shadowed` | Warning, info for a redundant shadow; see [Rule change alerts](OPNsense-Topology#rule-change-alerts) |
+| An IPAM subnet's in-use percent at or above its fill thresholds, or forecast to reach the critical one soon (one alert per subnet and VRF, on the subnet's gateway device; with none, to the notification channels only) | `ipam_subnet_full` | Warning, critical at the critical threshold (defaults 80% and 90%); see [Utilization snapshots and fill alerts](IPAM#utilization-snapshots-and-fill-alerts) |
 | Baseline deviations, Meraki alerts, Cato egress and shared host findings, integration entities | various | see the linked guides |
 
 While an alert is unacknowledged, the same condition on the same host only
@@ -1607,7 +1608,8 @@ state the device reports.
 
 Meraki alerts, Cato egress and shared host findings and integration
 entities acknowledge their own alerts as `auto-resolved` when the condition
-clears. Syslog, trap and the other alerts keep the old behaviour: after you
+clears; IPAM subnet fill alerts at the snapshot pass that finds the subnet
+5 points below its warning threshold. Syslog, trap and the other alerts keep the old behaviour: after you
 acknowledge one, the next occurrence opens a new alert. Baseline deviation
 alerts do not resolve on their own yet: they stay open until acknowledged.
 
@@ -2092,7 +2094,7 @@ The full list is in [API reference](API-Reference).
 | `GET/PUT /api/monitoring/hosts/{host_id}/route-watches`, `GET/PUT /api/monitoring/groups/{group_id}/route-watches` | Watched prefixes; `PUT` takes `{"watches": [{"prefix", "vrf", "expected_next_hop", "note"}]}` (at most 200) and replaces the host's or the group's |
 | `GET/POST /api/monitoring/suppressions`, `DELETE /api/monitoring/suppressions/{id}` | Suppressions |
 | `POST /api/monitoring/poll-now`, `POST /api/monitoring/poll-now/stream` (progress as server-sent events) | Poll every host now; `409` while another manual poll runs |
-| `GET /api/availability/summary?days=`, `/outages`, `/transitions` | Host availability |
+| `GET /api/availability/summary?days=`, `/outages`, `/transitions?host_id=&group_id=&entity_type=&start=&end=&days=&limit=` | Host availability. The state changes of `/transitions` are newest first; `start` and `end` (both kept) are ISO 8601 times with a `T` or a space and `Z` or an offset (none: UTC), such as `2026-07-09T10:00:00Z`; anything else is a `400` |
 | `GET /api/monitoring/security-events?hours=&severity=&action=&q=&host_id=&limit=&offset=` | Security events (IDS alerts), newest first, with counts |
 | `GET /api/monitoring/dhcp-pools?host_id=&level=`, `GET /api/monitoring/dhcp-pools/{id}/history?hours=` | [DHCP pools](#dhcp-pool-utilization), most used first, with the thresholds; a pool's samples (`hours` 1 to 8760, default 168) |
 | `GET/PUT /api/admin/monitoring` | Polling settings (admin), including `source_status_interval_seconds` ([Source status reads](#source-status-reads)) |
