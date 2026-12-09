@@ -14,13 +14,14 @@ and states below belong to those two records.
 ## Where it is and what you need
 
 Open **Change > Changes** in the sidebar. The page is called **Change
-Management** and has three tabs:
+Management** and has four tabs:
 
 | Tab | What it does | Feature needed | Guide |
 |---|---|---|---|
 | **Risk Analysis** | Scores a proposed change | `risk-analysis` | [Risk analysis](Risk-Analysis) |
 | **Deployments** | Pushes, verifies and rolls back changes | `deployments` | [Deployments](Deployments) |
 | **Maintenance** | Time windows that allow or block deployments | `deployments`; changes need `deployments.write` or admin | [Maintenance windows](Maintenance-Windows) |
+| **Change Log** | Every recorded create, update and delete of tracked objects, field by field | Any feature whose objects it records (`inventory`, `ipam`, `config-backups`, `jobs`, `organization` and others); each row needs its type's feature | [Change log](Change-Log) |
 
 You only see the tabs your features allow. A risk analysis on live devices
 needs a credential that can log in to them over SSH.
