@@ -384,17 +384,32 @@ site's **VPN address pools** table, named as the VPN status names it, else
 single LAN) and static routes collected; an appliance in passthrough mode (a
 VPN concentrator) lists the local networks it is given, so it has no pools.
 
+A VLAN with a **VPN NAT subnet** (VPN subnet translation) keeps its own
+range local and advertises the translated range into AutoVPN. IPAM lists the
+translated range as a subnet of the site too ("VPN NAT of VLAN 10 Data
+(192.0.2.0/26)"), so it counts as address space in use; the VLAN's own range
+counts as local. Path Mode applies the translation on traffic that leaves
+over AutoVPN (see [path-trace.md](Path-Trace#nat)).
+
 **Overlapping Ranges** lists every range two sites both hold, or a site holds
-inside a VPC or VNet of Cloud Visibility: the same subnet, or one inside the
-other. A pair whose two sides are both advertised into the VPN is a **VPN
-conflict**, the usual AutoVPN problem where two branches use the same user
-VLAN and traffic for it reaches the wrong site; the summary card turns red
-when there is one. Static routes and the subnets behind non-Meraki VPN peers
-are not checked, since a hub's summary route legitimately covers
-its spokes, and the same range listed twice by one site (its VLAN and the L3
-switch's SVI) is not a pair. Subnets in the overlap list carry an **N
-overlaps** badge in the subnet table. The first 500 pairs are returned
-(`overlaps`, VPN conflicts first); `summary.overlap_count` has the total.
+inside a VPC or VNet of Cloud Visibility, by whether each site advertises its
+range into the VPN (the **In VPN** column of the site's **VPN local subnets**;
+see [ipam.md](IPAM#overlapping-ranges)). Branches built from one template
+reuse the same VLAN ranges at every site: a range each of them keeps local
+is one **Shared local** entry, template reuse and not a finding. Two sites
+advertising the same range is a **VPN conflict**, the usual AutoVPN problem
+where traffic for it reaches the wrong site; the summary card turns red when
+there is one. One site advertising a range that others keep local is
+**Shadowed**: the sites that keep it local can't reach it there. A range
+whose VPN participation is not known is an **Overlap** until a reach rule
+says. Static routes and the subnets behind non-Meraki VPN peers are not
+checked, since a hub's summary route legitimately covers its spokes, and the
+same range listed twice by one site (its VLAN and the L3 switch's SVI) is
+one holder. Subnets with a finding carry an **N overlaps** badge in the
+subnet table, and a range several sites hold a reach badge (**local at 38 ·
+routed at 2**). Each shared range is one entry of `range_groups`; the first
+500 nested pairs are in `overlaps`, VPN conflicts first;
+`summary.overlap_count` counts the findings.
 
 ### Software versions
 
@@ -427,6 +442,11 @@ security advisories. See [software-versions.md](Software-Versions-and-Vulnerabil
 Meraki has no API for an appliance's live routing table, so the *Effective
 routes (derived)* table is assembled from the sources above and labelled as
 derived.
+
+The [AP planner](AP-Planner) import reads one network's floor plans, AP
+map positions and radios when you start it, not during collection; its
+Dashboard API reads and scopes are listed under
+[Dashboard API reads](AP-Planner#dashboard-api-reads).
 
 ### SSH and SNMP data
 
@@ -1052,7 +1072,7 @@ it shows. The selector appears only when the export includes an integration.
 | `GET` | `/api/topology` | Topology graph; Meraki nodes carry `source: "meraki"` and a `meraki` reference |
 | `GET` | `/api/topology/search/deep?q=` | Search collected Meraki detail; returns node references and snippets |
 | `GET` | `/api/topology/export.html` | Interactive HTML map (`?group_id=`, `?download=1` to save, `?path=` the Path Mode picks and traffic as JSON, to embed the path and its traces, `?engine=0` to leave out the offline path tracer) |
-| `GET` | `/api/topology/path?source=&destination=` | Trace a flow hop by hop across every device on the map, request and replies. Optional `source_node`, `destination_node` (map node ids of the ends), `protocol` (`tcp`, `udp`, `icmp`, empty for any traffic) and `port`; see [path-trace.md](Path-Trace#api-reference) |
+| `GET` | `/api/topology/path?source=&destination=` | Trace a flow hop by hop across every device on the map, request and replies. Optional `source_node`, `destination_node` (map node ids of the ends), `protocol` (`tcp`, `udp`, `icmp`, empty for any traffic), `port`, `destination_app` and `source_user` (the user the flow is from); see [path-trace.md](Path-Trace#api-reference) |
 | `GET` | `/api/topology/reachability?destination=` | Reachability sweep: the same trace from every source network the filters keep (`kinds`, `vlans`, `name`, `exclude`, `sites`, `within`, `in_vpn`, `sources`, `providers`), as JSON, a spreadsheet with fitted columns, a Summary tab of the counts by verdict and a tab per verdict (`format=xlsx`) or `format=csv` (the counts after the rows), a file download narrowed to one `verdict`; see [path-trace.md](Path-Trace#reachability-sweep) |
 | `GET` | `/api/sources/nodes?org_ref=&node_id=` | Detail sections for one Meraki node |
 | `GET` | `/api/sources` | List organizations and default collection options |

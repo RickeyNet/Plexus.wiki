@@ -195,7 +195,7 @@ Regex patterns use RE2 syntax, at most 200 characters, tested line by line.
 | `get_neighbors` | `host` | CDP / LLDP links of a device |
 | `get_interfaces` | `host`, `name` | Interfaces, VLANs and spanning-tree port states |
 | `list_topology_changes` | `since`, `until`, `limit`, `cursor` | Links that appeared or disappeared, spanning-tree events |
-| `trace_path` | `source`, `destination`, `protocol`, `port` | How traffic would be forwarded hop by hop, and the device and rule that blocks it |
+| `trace_path` | `source`, `destination`, `protocol`, `port`, `source_user` | How traffic would be forwarded hop by hop, and the device and rule that blocks it; with `source_user` (a user name or e-mail, up to 128 characters) as that user, so rules that name users or user groups are decided for it |
 
 `trace_path` uses the same engine as Path Mode on the Topology page
 ([path-trace.md](Path-Trace)) against stored data. It sends nothing on the
@@ -206,7 +206,7 @@ network, so its answer is as current as the last collection.
 | Tool | Arguments | Answers |
 |---|---|---|
 | `list_software_versions` | `vendor`, `version`, `host`, `changed_since`, `limit`, `cursor` | Version per tracked device from every source, version changes, open advisory count |
-| `list_advisories` | `severity`, `cve`, `host`, `limit`, `cursor` | Advisories and CVEs with affected devices and fixed versions; `platforms_without_advisories` names platforms that have devices but nothing to check them against |
+| `list_advisories` | `severity`, `cve`, `bug_id`, `kind` (`advisory`, `field-notice`), `known_exploited`, `host`, `limit`, `cursor` | Advisories, Cisco field notices and CVEs with affected devices, fixed versions and Cisco bug IDs; `bug_id` keeps the entries naming that bug ID (`CSCwf67316`). `platforms_without_advisories` names platforms that have devices but nothing to check them against (a field notice does not count) |
 
 **traffic**
 

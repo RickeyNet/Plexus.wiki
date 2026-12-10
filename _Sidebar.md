@@ -46,6 +46,7 @@
 - [Export Templates](Export-Templates)
 - [IPAM](IPAM)
 - [Floor Plan](Floor-Plan)
+- [AP Planner](AP-Planner)
 - [Network Tools](Network-Tools)
 
 **Configuration and change**

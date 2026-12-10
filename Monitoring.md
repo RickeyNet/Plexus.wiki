@@ -19,10 +19,12 @@ Related guides: [SLA monitoring](SLA-Monitoring),
 ## Where it is and what you need
 
 - **Observe > Monitoring** in the sidebar. The tabs are **Devices**,
-  **Alerts**, **Events**, **SLA**, **Availability**, **Capacity** and
-  **Configure**. **Configure** has the sub-tabs **Alert Rules**,
-  **Suppressions**, **SLA Targets**, **OID Profiles**, **Graph Templates**,
-  **Host Templates** and **Graph Trees**.
+  **Alerts**, **Events**, **Availability & SLA**, **Services**, **Capacity**
+  and **Configure**; what each holds is in
+  [The tabs at a glance](#the-tabs-at-a-glance). **Configure** has the
+  sub-tabs **Alert Rules**, **Suppressions**, **Syslog Rules**, **SLA
+  Targets**, **OID Profiles**, **Graph Templates**, **Host Templates** and
+  **Graph Trees**.
 - You need the `monitoring` feature to see the page and `monitoring.write`
   to change anything on it; OID profiles are changed by admins only (see
   [Who can do what](#who-can-do-what)).
@@ -957,7 +959,7 @@ alert** (`wireless_down_summary_min`, 5).
 (APs down), `wireless_clients` (clients of all APs), and
 `wireless_max_channel_util` (the busiest radio), at each wireless read.
 
-**Where to see it.** Monitoring > **Wireless**: the controllers with their
+**Where to see it.** **Monitoring > Devices > Wireless**: the controllers with their
 AP and client totals, the AP table with state, clients, channel and
 utilization per radio, filtered by controller and state; a row opens the
 AP's client and utilization history and its uptime and outages over 30
@@ -1502,9 +1504,36 @@ an IDS alert reaches Plexus within one poll interval.
 
 ## Using the Monitoring page
 
+### The tabs at a glance
+
+A tab that groups several views has a row of sub-tabs; each view opens with
+a line that says what it shows.
+
+| Tab | Sub-tabs (path) | What it shows |
+|---|---|---|
+| **Devices** | **Devices** (`/monitoring`), **Wireless** (`/monitoring/devices/wireless`), **Certificates** (`/monitoring/devices/certificates`) | Each inventory host with its latest poll ([Devices](#devices)); the access points of the wireless controllers ([Wireless access points](#wireless-access-points)); the TLS certificates of the inventory ([Certificates](#certificates)) |
+| **Alerts** | none (`/monitoring/alerts`; one alert at `/monitoring/alerts/<id>`) | The alerts raised on inventory hosts by the polls, the alert, syslog and trap rules and the integrations ([Alerts](#alerts)) |
+| **Events** | **Syslog & traps** (`/monitoring/events`), **Security (IDS)** (`/monitoring/events/security`) | The syslog messages and SNMP traps received, as they arrived ([Events](#events)); the intrusion detection events of OPNsense firewalls and Cato ([Security](#security)) |
+| **Availability & SLA** | **Availability** (`/monitoring/availability`), **SLA** (`/monitoring/availability/sla`) | When each host and each integration or cloud entity was up or down, with its outages and the vendor alert feeds ([Availability](#availability)); uptime, latency, jitter and loss against the SLA targets ([SLA Monitoring](SLA-Monitoring)) |
+| **Services** | **Services**, **Probes**, **Path tests** (`/monitoring/services`, `/monitoring/services/probes`, `/monitoring/services/path-tests`) | Services built from hosts, interfaces and probes, the synthetic probes and the scheduled traceroutes ([Synthetic probes and services](#synthetic-probes-and-services), [Path tests](#path-tests)) |
+| **Capacity** | none (`/monitoring/capacity`) | Each host's trend of a metric projected to a threshold, and the DHCP pools ([Capacity](#capacity)) |
+| **Configure** | **Alert Rules**, **Suppressions**, **Syslog Rules**, **SLA Targets**, **OID Profiles**, **Graph Templates**, **Host Templates**, **Graph Trees** (`/monitoring/configure/...`) | The setup behind the other tabs |
+
+**Events, Security and Alerts.** **Syslog & traps** lists every message and
+trap as it arrived, most of which raise nothing; **Security (IDS)** lists
+what intrusion detection reported; **Alerts** lists only what a check or a
+rule turned into an alert, whatever its source. **Availability and SLA.**
+**Availability** is the history of up and down; **SLA** compares the
+measured figures with the targets set under **Configure > SLA Targets**.
+
+Wireless, Certificates, Security and SLA were tabs of their own before. Their
+old paths (`/monitoring/wireless`, `/monitoring/certificates`,
+`/monitoring/security`, `/monitoring/sla`) still work: they open the sub-tab
+with the same query string.
+
 ### Devices
 
-The tiles show **Hosts**, **Avg CPU**, **Avg Mem**, **IF Up**, **IF Down**,
+**Devices > Devices** (the page's first view). The tiles show **Hosts**, **Avg CPU**, **Avg Mem**, **IF Up**, **IF Down**,
 **VPN Up**, **VPN Down**, **Routes** and **Open Alerts**. Each host row
 shows its last poll and its poll interval with where it comes from (own,
 group's or global; see
@@ -1543,15 +1572,54 @@ shows the progress per host. The tab refreshes every 60 seconds.
    an alert feed panel under [Availability](#availability) opens
    `?source=<feed>&ack=all`.
 2. Click **Acknowledge** on an alert, or tick alerts and use **Acknowledge
-   Selected** or **Acknowledge All** (the unacknowledged alerts on the page
+   Selected** or **Acknowledge page** (the unacknowledged alerts on the page
    shown; with more pages, the confirmation says the alerts on the other
    pages are not changed).
+3. When more alerts match than one page shows, **Acknowledge all matching**
+   acknowledges every unacknowledged alert the filters match, on every page:
+   the search, source, severity, **Route churn** and the `host` of the
+   address. With **Unacknowledged** the button and its confirmation give
+   the count; with **All** the confirmation says every unacknowledged alert
+   matching the filters; with no search and no filter it says this is every
+   open alert. It is not offered with **Acknowledged**. Alerts of hosts you
+   may not change are left as they are; the message after it gives the
+   number acknowledged.
 
 A row shows the severity, **Escalated** when it was escalated, **Nx** when
 the same condition was seen N times, the host, the metric, the message,
 **Created**, **Last seen** and **Cleared** (when the condition went away),
 the rule number when a rule raised it, and **Still active** on an
-acknowledged alert whose condition is still there.
+acknowledged alert whose condition is still there. Click the host and
+metric, or **Details**, to open the alert's page.
+
+**The alert page** (`/monitoring/alerts/<id>`) shows one alert in full:
+
+- **The header**: the severity, the state (**Open**, **Acknowledged** with
+  **Still active** while the condition is there, or **Cleared**),
+  **Escalated**, the host, the metric and the whole message. **Acknowledge**
+  (on an open alert), **All alerts of this host** (the Alerts tab with
+  `?host=<id>`) and **Open device**.
+- **What raised it**: the poller's host down or unreachable check, the alert
+  rule and its condition (only the rule number when the rule is on a group
+  you cannot see), a trap or syslog rule, the SLA evaluation, the
+  availability of a device an integration collects, or a Meraki, Cato, AWS
+  or Azure alert feed. Any other alert shows its alert type.
+- **Alert**: type, metric, value and threshold, severity (and the severity
+  before an escalation), occurrences, created, last seen, cleared,
+  acknowledged by and at, escalated at and how many times, the rule, the id
+  and the dedup key.
+- **Host**: the inventory name (a link to the device page), IP address,
+  device type, inventory group, [monitoring mode](#monitoring-mode-per-group-and-host)
+  (**from the group** when the group sets it), who monitors it, and, when
+  the host is linked to a device an integration collects, that device: its
+  provider, source, name, state, state since and last collection.
+- **Related**: the alerts linked to this one, the deployments within 30
+  minutes of it and the related config drift, as the device page's alert
+  correlation shows them.
+
+An alert that does not exist, was removed by retention or belongs to a host
+outside your inventory groups shows **Alert not found** with a link back to
+the Alerts tab.
 
 Alerts come from these sources:
 
@@ -1580,6 +1648,7 @@ Alerts come from these sources:
 | SLA targets (of hosts, and of integration entities such as OPNsense gateways) | `sla_<metric>` | see [SLA monitoring](SLA-Monitoring) |
 | A configuration change of an OPNsense firewall that made a filter rule any-to-any or shadowed | `opnsense_rule_any_any`, `opnsense_rule_shadowed` | Warning, info for a redundant shadow; see [Rule change alerts](OPNsense-Topology#rule-change-alerts) |
 | An IPAM subnet's in-use percent at or above its fill thresholds, or forecast to reach the critical one soon (one alert per subnet and VRF, on the subnet's gateway device; with none, to the notification channels only) | `ipam_subnet_full` | Warning, critical at the critical threshold (defaults 80% and 90%); see [Utilization snapshots and fill alerts](IPAM#utilization-snapshots-and-fill-alerts) |
+| A re-import, Sync or auto-sync of a Meraki network in the AP planner added access points to a site (one alert per site, to the notification channels only: a site has no device; updated while open, resolved when the site has no new AP left) | `ap_needs_location` | Warning; see [AP planner](AP-Planner#alert-to-the-notification-channels) |
 | Baseline deviations, Meraki alerts, Cato egress and shared host findings, integration entities | various | see the linked guides |
 
 While an alert is unacknowledged, the same condition on the same host only
@@ -1769,7 +1838,9 @@ by the retention cleanup.
 
 ### Events
 
-The syslog messages and SNMP traps Plexus received, filtered by
+**Events > Syslog & traps** lists the syslog messages and SNMP traps Plexus
+received, as they arrived (the alerts that rules raise from them are on the
+**Alerts** tab), filtered by
 **Severity**, **Type** (**Syslog** or **SNMP Trap**) and **Search**, with
 the counts **Total Events**, **Critical+**, **Errors** and **Warnings**. The
 receivers listen on UDP 1514 (syslog) and 10162 (traps). They are off until
@@ -1817,12 +1888,13 @@ alert family (metric `trap_<rule>`): see [SNMP Traps](SNMP-Traps).
 
 ### Security
 
-The security events integrations read from a device: today the intrusion
-detection (Suricata) alerts of OPNsense firewalls
-([IDS alerts](OPNsense-Topology#ids-alerts)), read with every
+**Events > Security (IDS)** lists the security events integrations read
+from a device: the intrusion detection (Suricata) alerts of OPNsense
+firewalls ([IDS alerts](OPNsense-Topology#ids-alerts)), read with every
 collection of the firewall's topology source, every monitoring poll of a
 firewall that is an inventory host, and right away when the firewall
-forwards a Suricata alert over syslog. Filter by **Window** (last hour,
+forwards a Suricata alert over syslog, and the IPS events of the Cato
+events feed ([IPS events](Cato-Alerts#ips-events)). Filter by **Window** (last hour,
 24 hours, 7 or 30 days), **Severity** (critical: priority 1, warning:
 priority 2, info: priority 3 and up, unknown), **Action** (**Blocked** or
 **Detected only**) and **Search** (signature, signature id, category or
@@ -1831,19 +1903,21 @@ were blocked. The list shows 100 events a page, newest first, and
 refreshes every minute.
 
 Alerting happens on the server, not in this list: one alert per firewall
-and signature for critical and warning events (alert type
+(for Cato, per account) and signature for critical and warning events (alert type
 `security_event`, metric `ids_alert`), on the firewall's host in the
 **Alerts** tab when it is an inventory host, else to the notification
 channels. It is counted on every read that brings new events of the
 signature, says whether the traffic was blocked or only detected, and
 resolves after an hour without a new event of the signature. A mute of the
-firewall in the Availability tab, or a suppression of its host (all
+firewall or Cato site under **Availability & SLA > Availability**, or a suppression of its host (all
 metrics or `ids_alert`), covers these alerts. Events older than the
 monitoring retention (**Retention days**) are deleted, and at most 50,000
 are kept per source.
 
 ### Availability
 
+**Availability & SLA > Availability** (the tab's first view; its other
+sub-tab, **SLA**, is described in [SLA Monitoring](SLA-Monitoring)).
 Choose the **Period** (**Last 24h**, **Last 7 days**, **Last 30 days**).
 **Polled hosts** shows **Hosts Tracked**, **Currently Up**, **Currently
 Down**, **Avg Uptime** and **Outages**, and the sub-tabs **Hosts**,
@@ -1938,7 +2012,7 @@ admins, services with `monitoring.write`. See
 
 ### Certificates
 
-The Certificates tab lists the TLS certificates of the inventory: the one
+**Devices > Certificates** lists the TLS certificates of the inventory: the one
 each host presents on its management ports (443 by default, more per group
 and per host), read by a scheduled TLS handshake (daily by default, nothing
 sent after the handshake, self-signed certificates read without
@@ -2070,7 +2144,8 @@ DHCP pools shows them below, with their [utilization](#dhcp-pool-utilization).
 | Graph templates, host templates and graph trees | `graph-templates` |
 | Device detail **Compliance** and **Flow** tabs | `compliance`, `traffic-analysis` |
 
-Acknowledging, rules, suppressions, critical interface flags (the host id
+Acknowledging (**Acknowledge all matching**: `alerts.matching_acknowledged`,
+the count and the filters), rules, suppressions, critical interface flags (the host id
 and the count), watched prefixes (`route_watches.updated`, the host or
 group id and the count), OID profiles, Poll Now and settings changes are written to
 the audit log under `monitoring`.
@@ -2085,7 +2160,9 @@ The full list is in [API reference](API-Reference).
 | `GET /api/monitoring/polls?group_id=&q=&limit=&offset=&with_total=` | The latest poll per host, by hostname. `q` (up to 200 characters) matches hostname or IP address; `limit` defaults to 200. The answer is a JSON array; with `with_total=true` it is `{"polls": [...], "total": n}`, `total` counting every matching host |
 | `GET /api/monitoring/polls/{host_id}/history?limit=` | Poll history of one host |
 | `GET /api/monitoring/alerts?acknowledged=&severity=&metric=&source=&host_id=&q=&limit=&offset=&with_total=` | Alerts, newest first. `q` matches hostname, message or metric; `source` keeps the alerts one integration raised, whose metric starts with it and a space (`meraki`, `cato`, `aws`, `azure`, `topology`); `limit` defaults to 200. A JSON array; with `with_total=true`, `{"alerts": [...], "total": n}`. Each alert has `cleared_at` (when the condition went away, or null) and `still_active` (1: acknowledged, but the condition is still there) |
+| `GET /api/monitoring/alerts/{id}` | One alert for [the alert page](#alerts): `{"alert", "host", "rule"}`. `host` is the inventory host with its monitoring mode, `monitored_by` and `source` (the linked integration device's stored state, or null); `rule` is `{id, name, metric, operator, value, severity}`, or null when there is none or it is on a group you cannot see. `404` for an unknown alert or one of a host outside your scope |
 | `POST /api/monitoring/alerts/{id}/acknowledge`, `POST /api/monitoring/alerts/bulk-acknowledge` | Acknowledge one, or up to 1000 |
+| `POST /api/monitoring/alerts/acknowledge-matching` | Acknowledge every unacknowledged alert matching `{"host_id", "severity", "q", "metric", "source"}` (all optional, as the alert list reads them; an empty body: every open alert), on hosts you may change. Returns `{"ok": true, "acknowledged": n}` |
 | `GET/POST /api/monitoring/rules`, `PUT/DELETE /api/monitoring/rules/{id}` | Alert rules. `consecutive` 1 to 100, `cooldown_minutes` and `escalate_after_minutes` 0 to 1440 (`400` outside). A `PUT` with `enabled` false resolves the rule's alerts; `DELETE` resolves them and returns `{ok, alerts_resolved}`. `interface_scope` (`all` or `critical`) and `interface_match` (a pattern, up to 128 characters) for a [per-interface metric](#critical-interfaces-and-per-interface-rules), `""` for any other metric |
 | `GET/PUT /api/monitoring/hosts/{host_id}/critical-interfaces` | A host's critical interfaces; `PUT` takes `{"if_names": [...]}` and replaces the flagged set |
 | `GET /api/monitoring/hosts/{host_id}/ipsec-peers`, `DELETE /api/monitoring/hosts/{host_id}/ipsec-peers/{peer}` | The IPsec peers the [tunnel read](#cisco-ipsec-tunnels) tracks on a host; `DELETE` stops tracking a peer removed on purpose and resolves its alert |
