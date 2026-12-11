@@ -180,8 +180,8 @@ own (`netcontrol/monitoring_mode.py`, migration 0167):
   `degraded` show up (degraded counts as available, as in the availability
   tracker), `down` shows the host down since the entity went down, `unknown`
   (not collected, or missing from the last collection) shows neither. Its
-  availability history, SLA targets and down alert are the entity's
-  (Monitoring > Availability > Integrations and cloud): the host itself
+  availability history, SLA targets and down alert are those of what the
+  integration reports (Monitoring > Availability & SLA > Integrations): the host itself
   raises no `host_down` alert, so one outage alerts once. A `source` host
   with no source link is treated as `off`, and the Devices tab and the host
   form say "no source link".
@@ -843,6 +843,7 @@ here.
 | Cisco IOS / IOS XE host (`cisco_ios`, `cisco_xe`) | `show ip dhcp pool` in the SSH part of the poll: the same session as the VPN and route reads, every **CLI read interval** (`cli_poll_interval_seconds`), never a second session | Size = `Total addresses` less `Excluded addresses`, used = `Leased addresses` (Cisco's free count is total - (leased + excluded)) |
 | Meraki appliance | `GET /devices/{serial}/appliance/dhcp/subnets` in each collection, one call per appliance network (the warm spare primary) | `usedCount` + `freeCount`, per subnet and VLAN |
 | OPNsense firewall | The DHCPv4 ranges of the `config.xml` it downloads (ISC, Kea, Dnsmasq) with the leases it collects | The range's addresses; used = its leases that are not free, expired or released |
+| Cato account | Each collection (with **Site and network configuration** or **Remote users** on): every site network range whose DHCP type is **DHCP range**, and every IPv4 VPN pool (the dynamic IP allocation ranges and the default remote user range) when the users were collected; stored as the scopes of the account's IPAM DHCP server, provider **Cato** (see [Cato topology](Cato-Topology#addresses-in-use-in-ipam)) | A site range's first to last address, used = that site's known hosts (DHCP leases, reservations, hosts seen in the last 7 days) and static hosts inside it; a VPN pool's network less its network and broadcast addresses, used = the connected remote users and SDP static IP allocations inside it |
 | IPAM DHCP server (Kea, Windows, Infoblox) | The scopes each sync stores | The scope's total and used counts |
 
 SNMP is not used for Cisco: CISCO-IETF-DHCP-SERVER-MIB is a draft-based
@@ -850,8 +851,11 @@ MIB most IOS XE releases do not implement, while the command answers on
 every IOS / IOS XE DHCP server. A device that refuses the command (`%
 Invalid input`) keeps its stored pools; one with no DHCP server has none.
 Pools of more than 16,777,216 addresses (IPv6) are not tracked. Cato
-exposes its sites' DHCP ranges but no lease counts (see the [coverage
-matrix](Vendor-Monitoring-Coverage)).
+reports no lease counts: a Cato range's use is counted from the hosts the
+collection read (at most 1000 known hosts a site), and which addresses of
+a VPN pool Cato hands out is not documented, so a pool's size is taken to
+be its usable addresses (not checked against a live account; see the
+[coverage matrix](Vendor-Monitoring-Coverage)).
 
 **Levels** (Settings > Monitoring):
 
@@ -872,7 +876,7 @@ A Cisco pool's alert is a built-in check of the poll: raised (and counted
 again) at each CLI read while the pool stays at its level, cleared by the
 first CLI read that finds it lower or gone; a poll that did not read the
 CLI changes nothing. Alert suppressions of the metric `dhcp_pool` apply. A
-Meraki, OPNsense or IPAM pool alerts once per level it enters, through the
+Meraki, OPNsense, Cato or IPAM pool alerts once per level it enters, through the
 path of the collected entities: a monitoring alert on its inventory host
 when it has one (a Meraki appliance or OPNsense firewall matched to a
 host), otherwise straight to the notification channels; host or global
@@ -906,9 +910,9 @@ not inventory hosts: each is listed under its controller.
 
 | Source | How | Per AP |
 |---|---|---|
-| Cisco AireOS WLC, Catalyst 9800 (IOS XE) | SNMP, in the poll of the controller host, every **Wireless read interval** (15 minutes by default) | AIRESPACE-WIRELESS-MIB `bsnAPTable`: `bsnAPName`, `bsnAPOperationStatus` (associated / disassociating / downloading), `bsnAPAdminStatus`, and on an inventory read `bsnAPModel`, `bsnAPSerialNumber`, `bsnAPLocation`; `bsnAPIfTable`: `bsnAPIfType` (band), `bsnAPIfPhyChannelNumber`; `bsnAPIfLoadParametersTable`: `bsnAPIfLoadChannelUtilization`, `bsnAPIfLoadNumOfClients` per radio; CISCO-LWAPP-AP-MIB `cLLwappUpTime` (time since the AP joined) |
-| ArubaOS mobility controller | SNMP, the same way | WLSX-WLAN-MIB `wlsxWlanAPTable`: `wlanAPName`, `wlanAPStatus` (up / down), `wlanAPUpTime`, and on an inventory read `wlanAPModelName`, `wlanAPSerialNumber`, `wlanAPLocation`; `wlsxWlanRadioTable`: `wlanAPRadioChannel`, `wlanAPRadioUtilization`, `wlanAPRadioNumAssociatedClients` |
-| Meraki MR | The Meraki collection, two organization calls (see [Meraki access points](Meraki-Topology#wireless-access-points)) | The device status, the clients online now, the channel utilization of each band over the last hour |
+| Cisco AireOS WLC, Catalyst 9800 (IOS XE) | SNMP, in the poll of the controller host, every **Wireless read interval** (15 minutes by default) | AIRESPACE-WIRELESS-MIB `bsnAPTable`: `bsnAPName`, `bsnAPOperationStatus` (associated / disassociating / downloading), `bsnAPAdminStatus`, and on an inventory read `bsnAPModel`, `bsnAPSerialNumber`, `bsnAPLocation`; `bsnAPIfTable`: `bsnAPIfType` (band), `bsnAPIfPhyChannelNumber`, `bsnAPIfOperStatus` (radio on or off); `bsnAPIfLoadParametersTable`: `bsnAPIfLoadChannelUtilization`, `bsnAPIfLoadNumOfClients` per radio; CISCO-LWAPP-AP-MIB `cLLwappUpTime` (time since the AP joined) |
+| ArubaOS mobility controller | SNMP, the same way | WLSX-WLAN-MIB `wlsxWlanAPTable`: `wlanAPName`, `wlanAPStatus` (up / down), `wlanAPUpTime`, and on an inventory read `wlanAPModelName`, `wlanAPSerialNumber`, `wlanAPLocation`; `wlsxWlanRadioTable`: `wlanAPRadioType` (band), `wlanAPRadioChannel`, `wlanAPRadioUtilization`, `wlanAPRadioNumAssociatedClients` |
+| Meraki MR | The Meraki collection, five organization calls and one per network with an RF profile in use (see [Meraki access points](Meraki-Topology#wireless-access-points)) | The device status, the clients online now, the channel utilization of each band over the last hour, the bands set to **Off** on the AP, turned off by its RF profile or down by their radio status |
 
 **Which hosts are asked.** A host whose category is `wlc`, whose device
 type is `cisco_wlc`, `cisco_wlc_ssh`, `cisco_xe` or `aruba_os`, or that
@@ -930,6 +934,19 @@ many reads in a row a radio was busy, which alert an AP is down under) is
 the AP's row in the database, so a restart forgets nothing. An AP absent
 from every read for 7 days is forgotten, and an AP that was disabled or
 never joined is forgotten when it leaves the controller.
+
+**Radios that are off.** A radio that is off shows as "2.4 GHz: off" and
+has no utilization: the value its source may still report is left out of
+**Busiest radio**, the history and the utilization alert.
+
+| Source | A radio reads off when |
+|---|---|
+| Cisco | `bsnAPIfOperStatus` is down: an operator disabled the radio or its band, or it is not running |
+| ArubaOS | its channel is 0. `wlsxWlanRadioTable` has no status column, so a radio turned off that keeps a channel shows as before |
+| Meraki | a person set it to **Off** for that AP (**Wireless > Radio settings**), or the AP's RF profile turns its band off: the profile's band selection leaves the band out, for all SSIDs or for every enabled SSID, or the profile's radios do not transmit (the built-in profiles turn none off); or Meraki reports the radio down: disabled, switched off by its radio management, failed, or with no SSID to broadcast. That status is a beta read: without early API access, such a radio shows as before |
+
+When the source does not say (a controller that does not answer
+`bsnAPIfOperStatus`, a refused Meraki call), the radio shows as before.
 
 | Alert | When | Severity | Resolves |
 |---|---|---|---|
@@ -969,19 +986,22 @@ read is kept for the monitoring **Retention** days, the state changes (the
 uptime and outages) for the SLA retention.
 
 **Cost.** A read of a Cisco controller is three walks (name, operation
-and admin status) and five of the radio and join columns, plus three
-every 6 hours; Aruba one plus five, plus three. A non-controller costs one
+and admin status) and six of the radio and join columns, plus three
+every 6 hours; Aruba one plus six, plus three. A non-controller costs one
 walk of each name column a day. Per AP and radio each walk returns one
 row, so a controller with 1,000 APs is about 10,000 rows per read.
 
 Not covered: rogue AP detection, interference (non-Wi-Fi utilization is
 read from Meraki but not alerted), an AP map overlay on the topology,
-Aruba Instant (virtual controller) and Aruba Central, 6 GHz radios of
-Aruba controllers (the band is told from the channel number; a 6 GHz
-channel reads as 2.4 or 5 GHz), AP software versions. The OIDs were
+Aruba Instant (virtual controller) and Aruba Central, AP software
+versions. The band of an Aruba radio comes from `wlanAPRadioType` (6 GHz
+is `dot11ax6ghz`); a controller that does not answer it, or answers
+`dot11ag`, has it told from the channel number, and a 6 GHz channel then
+reads as 2.4 or 5 GHz. The OIDs were
 checked against the MIB texts (AIRESPACE-WIRELESS-MIB,
-CISCO-LWAPP-AP-MIB, WLSX-WLAN-MIB; `wlanAPStatus` up(1) / down(2) from
-the ARUBA-TC values seen in vendor community answers, not the TC text),
+CISCO-LWAPP-AP-MIB, WLSX-WLAN-MIB, the radio types of ARUBA-TC;
+`wlanAPStatus` up(1) / down(2) from the values seen in vendor community
+answers, not the TC text),
 and the Meraki fields against the Dashboard API reference; nothing was
 checked against a live controller or organization. Which AIRESPACE tables
 a given 9800 release answers is not confirmed (Cisco documents
@@ -1406,7 +1426,7 @@ cloud accounts' discovery) is running is skipped. A read that fails (rate
 limit, refused key, API unreachable) is logged once and backs off,
 doubling up to 15 minutes (an hour for a refused key). A single call
 refused for lack of permission is one warning and the rest of the read
-applies. **Integrations and cloud** under [Availability](#availability)
+applies. **Availability & SLA > Integrations** (see [Availability](#availability))
 shows, per source, its last full collection and last status read.
 
 ### Cost of the health reads
@@ -1492,7 +1512,7 @@ at the first poll below its threshold.
 
 The same poll also reads the firewall's VPN byte counters (when the
 source's **VPN tunnels** option is on) and stores the traffic rate of each
-tunnel since its previous reading, under the tunnel's integration entity
+tunnel since its previous reading, under the tunnel's row on Integrations
 (see [Tunnel traffic](OPNsense-Topology#tunnel-traffic)). So a tunnel
 of a firewall in the inventory gets a traffic sample every poll, not
 only every collection.
@@ -1511,10 +1531,10 @@ a line that says what it shows.
 
 | Tab | Sub-tabs (path) | What it shows |
 |---|---|---|
-| **Devices** | **Devices** (`/monitoring`), **Wireless** (`/monitoring/devices/wireless`), **Certificates** (`/monitoring/devices/certificates`) | Each inventory host with its latest poll ([Devices](#devices)); the access points of the wireless controllers ([Wireless access points](#wireless-access-points)); the TLS certificates of the inventory ([Certificates](#certificates)) |
-| **Alerts** | none (`/monitoring/alerts`; one alert at `/monitoring/alerts/<id>`) | The alerts raised on inventory hosts by the polls, the alert, syslog and trap rules and the integrations ([Alerts](#alerts)) |
+| **Devices** | **Devices** (`/monitoring`), **Wireless** (`/monitoring/devices/wireless`), **Certificates** (`/monitoring/devices/certificates`) | Each inventory device with its latest poll ([Devices](#devices)); the access points of the wireless controllers ([Wireless access points](#wireless-access-points)); the TLS certificates of the inventory ([Certificates](#certificates)) |
+| **Alerts** | **Alerts** (`/monitoring/alerts`; one alert at `/monitoring/alerts/<id>`), **Vendor alerts** (`/monitoring/alerts/vendor`) | What is down right now and the alerts raised on inventory devices by the polls, the alert, syslog and trap rules and the integrations ([Alerts](#alerts)); the alerts Meraki, Cato, AWS and Azure report themselves and the Cato checks ([Vendor alerts](#vendor-alerts)) |
 | **Events** | **Syslog & traps** (`/monitoring/events`), **Security (IDS)** (`/monitoring/events/security`) | The syslog messages and SNMP traps received, as they arrived ([Events](#events)); the intrusion detection events of OPNsense firewalls and Cato ([Security](#security)) |
-| **Availability & SLA** | **Availability** (`/monitoring/availability`), **SLA** (`/monitoring/availability/sla`) | When each host and each integration or cloud entity was up or down, with its outages and the vendor alert feeds ([Availability](#availability)); uptime, latency, jitter and loss against the SLA targets ([SLA Monitoring](SLA-Monitoring)) |
+| **Availability & SLA** | **Devices** (`/monitoring/availability`), **Integrations** (`/monitoring/availability/integrations`), **SLA** (`/monitoring/availability/sla`) | When each inventory device and each site, uplink, tunnel or cloud connection the integrations report was up or down, with its outages ([Availability](#availability)); uptime, latency, jitter and loss against the SLA targets ([SLA Monitoring](SLA-Monitoring)) |
 | **Services** | **Services**, **Probes**, **Path tests** (`/monitoring/services`, `/monitoring/services/probes`, `/monitoring/services/path-tests`) | Services built from hosts, interfaces and probes, the synthetic probes and the scheduled traceroutes ([Synthetic probes and services](#synthetic-probes-and-services), [Path tests](#path-tests)) |
 | **Capacity** | none (`/monitoring/capacity`) | Each host's trend of a metric projected to a threshold, and the DHCP pools ([Capacity](#capacity)) |
 | **Configure** | **Alert Rules**, **Suppressions**, **Syslog Rules**, **SLA Targets**, **OID Profiles**, **Graph Templates**, **Host Templates**, **Graph Trees** (`/monitoring/configure/...`) | The setup behind the other tabs |
@@ -1522,18 +1542,27 @@ a line that says what it shows.
 **Events, Security and Alerts.** **Syslog & traps** lists every message and
 trap as it arrived, most of which raise nothing; **Security (IDS)** lists
 what intrusion detection reported; **Alerts** lists only what a check or a
-rule turned into an alert, whatever its source. **Availability and SLA.**
-**Availability** is the history of up and down; **SLA** compares the
+rule turned into an alert, whatever its source. **Alerts and the Dashboard.**
+The Dashboard's **Needs attention** counts what is wrong right now (devices
+unreachable, interfaces down, sites or tunnels down on an integration),
+whether or not it raised an alert; **Alerts** repeats those counts above its
+list as **Right now**, so a long list of interfaces down on the Dashboard is
+not missing from Monitoring. **Availability and SLA.** **Devices** and
+**Integrations** are the history of up and down; **SLA** compares the
 measured figures with the targets set under **Configure > SLA Targets**.
 
 Wireless, Certificates, Security and SLA were tabs of their own before. Their
 old paths (`/monitoring/wireless`, `/monitoring/certificates`,
 `/monitoring/security`, `/monitoring/sla`) still work: they open the sub-tab
-with the same query string.
+with the same query string. The integrations used to be listed below the
+devices on `/monitoring/availability`, with the vendor alert feeds: an old
+link with `?source=`, `?type=` or `?state=`, or ending in
+`#topology-availability`, opens **Availability & SLA > Integrations** with
+the same filters; the feeds are under **Alerts > Vendor alerts**.
 
 ### Devices
 
-**Devices > Devices** (the page's first view). The tiles show **Hosts**, **Avg CPU**, **Avg Mem**, **IF Up**, **IF Down**,
+**Devices > Devices** (the page's first view). The tiles show **Devices**, **Avg CPU**, **Avg Mem**, **IF Up**, **IF Down**,
 **VPN Up**, **VPN Down**, **Routes** and **Open Alerts**. Each host row
 shows its last poll and its poll interval with where it comes from (own,
 group's or global; see
@@ -1550,7 +1579,30 @@ shows the progress per host. The tab refreshes every 60 seconds.
 
 ### Alerts
 
-1. Filter by **Search host, message or alert type…** (hostname, message or
+**Alerts > Alerts** (`/monitoring/alerts`, the tab's first view).
+
+**Right now.** Above the list, while something is wrong, a summary shows the
+monitoring rows of the Dashboard's **Needs attention**, counted from the same
+data by the same code: devices unreachable, devices critical, interfaces down
+and what is down or degraded on integrations. They count what is wrong at
+this moment, whether or not it raised an alert: the interfaces down on a
+device raise one alert for the device (none when a suppression covers it),
+and an acknowledged alert leaves the default list. The interfaces down row
+follows the interface alert scope: with **Critical interfaces only** it
+counts the critical interfaces that are down and reads "critical interfaces
+down", so the unused ports of the switches are not counted
+([the count alert](#critical-interfaces-and-per-interface-rules)). A device row opens the Dashboard's
+**Devices** panel filtered to those devices, an integrations row opens
+**Availability & SLA > Integrations** filtered to that state. The summary is
+the Dashboard's, so it shows only with the `dashboard` feature; it is left
+out when nothing is wrong or it cannot load.
+
+**An empty list.** With the default **Unacknowledged** filter and no other
+filter, an empty list says **No unacknowledged alerts.** with **Show
+acknowledged alerts**, which switches the filter to **Acknowledged** (an
+acknowledged alert leaves the default list even while its condition lasts).
+
+1. Filter by **Search device, message or alert type…** (hostname, message or
    metric), source, severity (**Critical**, **Warning**, **Info**) and
    **Unacknowledged** / **Acknowledged** / **All**. The source list keeps
    the alerts one integration raised: **Meraki**, **Cato**, **AWS**,
@@ -1566,10 +1618,10 @@ shows the progress per host. The tab refreshes every 60 seconds.
    `ack` (`open`, `ack`, `all`), `churn=1` (route churn) and `host`; a value
    the page does not know is ignored. A link with `?host=<id>`
    (`/monitoring/alerts?host=12`, from the topology map's
-   [Status overlay](Meraki-Topology#status-overlay)) lists that host's
+   [Status overlay](Meraki-Topology#status-overlay)) lists that device's
    alerts only, acknowledged ones included unless `ack` says otherwise;
-   click the **Host:** chip to list every host again. **Open in Alerts** on
-   an alert feed panel under [Availability](#availability) opens
+   click the **Device:** chip to list every device again. **Open in Alerts**
+   on an alert feed panel under [Vendor alerts](#vendor-alerts) opens
    `?source=<feed>&ack=all`.
 2. Click **Acknowledge** on an alert, or tick alerts and use **Acknowledge
    Selected** or **Acknowledge page** (the unacknowledged alerts on the page
@@ -1586,18 +1638,18 @@ shows the progress per host. The tab refreshes every 60 seconds.
    number acknowledged.
 
 A row shows the severity, **Escalated** when it was escalated, **Nx** when
-the same condition was seen N times, the host, the metric, the message,
+the same condition was seen N times, the device, the metric, the message,
 **Created**, **Last seen** and **Cleared** (when the condition went away),
 the rule number when a rule raised it, and **Still active** on an
-acknowledged alert whose condition is still there. Click the host and
+acknowledged alert whose condition is still there. Click the device and
 metric, or **Details**, to open the alert's page.
 
 **The alert page** (`/monitoring/alerts/<id>`) shows one alert in full:
 
 - **The header**: the severity, the state (**Open**, **Acknowledged** with
   **Still active** while the condition is there, or **Cleared**),
-  **Escalated**, the host, the metric and the whole message. **Acknowledge**
-  (on an open alert), **All alerts of this host** (the Alerts tab with
+  **Escalated**, the device, the metric and the whole message. **Acknowledge**
+  (on an open alert), **All alerts of this device** (the Alerts tab with
   `?host=<id>`) and **Open device**.
 - **What raised it**: the poller's host down or unreachable check, the alert
   rule and its condition (only the rule number when the rule is on a group
@@ -1608,7 +1660,7 @@ metric, or **Details**, to open the alert's page.
   before an escalation), occurrences, created, last seen, cleared,
   acknowledged by and at, escalated at and how many times, the rule, the id
   and the dedup key.
-- **Host**: the inventory name (a link to the device page), IP address,
+- **Device**: the inventory name (a link to the device page), IP address,
   device type, inventory group, [monitoring mode](#monitoring-mode-per-group-and-host)
   (**from the group** when the group sets it), who monitors it, and, when
   the host is linked to a device an integration collects, that device: its
@@ -1645,11 +1697,11 @@ Alerts come from these sources:
 | Route churn over the threshold between two full reads (one alert per device, resolved an hour after the last) | `route_churn` | Warning, critical at five times the threshold; see [Route table monitoring](#route-table-monitoring) |
 | A watched prefix or default route withdrawn, a watched prefix on another next hop, a mass withdrawal | `route_withdrawn`, `route_next_hop_changed`, `route_mass_withdrawal` | Critical; warning; critical; see [Route table monitoring](#route-table-monitoring) |
 | Alert rules (a rule on a per-interface metric: one alert per interface) | the rule's metric | the rule's severity |
-| SLA targets (of hosts, and of integration entities such as OPNsense gateways) | `sla_<metric>` | see [SLA monitoring](SLA-Monitoring) |
+| SLA targets (of devices, and of what integrations report, such as OPNsense gateways) | `sla_<metric>` | see [SLA monitoring](SLA-Monitoring) |
 | A configuration change of an OPNsense firewall that made a filter rule any-to-any or shadowed | `opnsense_rule_any_any`, `opnsense_rule_shadowed` | Warning, info for a redundant shadow; see [Rule change alerts](OPNsense-Topology#rule-change-alerts) |
 | An IPAM subnet's in-use percent at or above its fill thresholds, or forecast to reach the critical one soon (one alert per subnet and VRF, on the subnet's gateway device; with none, to the notification channels only) | `ipam_subnet_full` | Warning, critical at the critical threshold (defaults 80% and 90%); see [Utilization snapshots and fill alerts](IPAM#utilization-snapshots-and-fill-alerts) |
 | A re-import, Sync or auto-sync of a Meraki network in the AP planner added access points to a site (one alert per site, to the notification channels only: a site has no device; updated while open, resolved when the site has no new AP left) | `ap_needs_location` | Warning; see [AP planner](AP-Planner#alert-to-the-notification-channels) |
-| Baseline deviations, Meraki alerts, Cato egress and shared host findings, integration entities | various | see the linked guides |
+| Baseline deviations, Meraki alerts, Cato egress and shared host findings, what integrations report | various | see the linked guides |
 
 While an alert is unacknowledged, the same condition on the same host only
 raises its count and **Last seen**; a notification is sent only for a new
@@ -1688,7 +1740,7 @@ default 30. An alert of a rule with its own **Escalate After** (more than
 0) becomes the rule's escalation severity after the rule's wait instead.
 It is escalated once. Host unreachable alerts are never escalated.
 
-**Muting** applies only to integration entities (sites, uplinks, tunnels,
+**Muting** applies only to what integrations report (sites, uplinks, tunnels,
 cloud links): see [Muting](Meraki-Topology#muting). For inventory hosts
 use acknowledge and suppressions.
 
@@ -1697,7 +1749,7 @@ use acknowledge and suppressions.
 1. Click **+ New Rule**.
 2. Fill in **Name**, **Metric**, **Operator** (`>=`, `>`, `<=`, `<`, `==`,
    `!=`), **Value** and **Severity** (Warning or Critical).
-3. Optionally set **Scope: Group** or **Scope: Host (overrides group)**.
+3. Optionally set **Scope: Group** or **Scope: Device (overrides group)**.
    Without scope the rule applies to all hosts.
 4. Tick **Notification Channels**, or leave all unticked to use the default
    channel set.
@@ -1776,6 +1828,15 @@ count as before; `critical` does not raise it, and an open one resolves at
 the next poll that read the interface table. A rule on the metric
 `interface_down` (the count) works either way.
 
+The Dashboard and **Alerts > Right now** follow the same setting. With
+`all` the **interfaces down** row counts every interface that is down and
+not admin down, and a device with one is a **Warning** on the Dashboard.
+With `critical` the row counts only the critical interfaces that are down
+(a critical row, "critical interfaces down"), and a device whose only down
+interfaces are not critical is no longer a warning: the unused ports of an
+access switch stop adding up. The interface counts of a device (**IF
+Down**, the **Interfaces** column) stay every down interface either way.
+
 **Per-interface rule metrics.** A rule on one of these metrics is checked
 once per interface, with one alert per interface (dedup key
 `<host id>:<metric>:rule:<rule id>:<interface>`):
@@ -1820,7 +1881,7 @@ A message reads `Rule 'Uplink busy': Te1/1/1 if_utilization_pct = 93.2 >= 90`.
 Limits:
 
 - Only SNMP-polled inventory hosts have an interface table. Interfaces of
-  integration entities (Meraki, Cato, AWS, Azure) are not covered.
+  the devices integrations report (Meraki, Cato, AWS, Azure) are not covered.
 - An interface alert is not tied to a neighbor host that is down: a down
   switch raises `host_down` and its neighbors' critical interfaces to it
   raise their own alerts.
@@ -1830,7 +1891,7 @@ Limits:
 ### Suppressions (Configure > Suppressions)
 
 Click **+ New Suppression** and fill in **Name**, **Starts At**, **Ends At**
-(default: now to 2 hours from now), **Scope: Group**, **Scope: Host**,
+(default: now to 2 hours from now), **Scope: Group**, **Scope: Device**,
 **Metric (blank = all)** and **Reason**. While it is active, matching alerts
 are not raised; the poll data is still stored. Each suppression shows
 **Active**, **Scheduled** or **Expired**. Expired suppressions are deleted
@@ -1909,25 +1970,32 @@ Alerting happens on the server, not in this list: one alert per firewall
 channels. It is counted on every read that brings new events of the
 signature, says whether the traffic was blocked or only detected, and
 resolves after an hour without a new event of the signature. A mute of the
-firewall or Cato site under **Availability & SLA > Availability**, or a suppression of its host (all
+firewall or Cato site under **Availability & SLA > Integrations**, or a suppression of its host (all
 metrics or `ids_alert`), covers these alerts. Events older than the
 monitoring retention (**Retention days**) are deleted, and at most 50,000
 are kept per source.
 
 ### Availability
 
-**Availability & SLA > Availability** (the tab's first view; its other
-sub-tab, **SLA**, is described in [SLA Monitoring](SLA-Monitoring)).
-Choose the **Period** (**Last 24h**, **Last 7 days**, **Last 30 days**).
-**Polled hosts** shows **Hosts Tracked**, **Currently Up**, **Currently
-Down**, **Avg Uptime** and **Outages**, and the sub-tabs **Hosts**,
-**Outages** and **Transitions**, filtered by **Group**. Every poll records
-a transition when a host (poll ok or failed) or an interface (up or down)
-changes state; an outage with no end is **Ongoing**.
+**Availability & SLA** has three sub-tabs: **Devices**, **Integrations**
+and **SLA** (described in [SLA Monitoring](SLA-Monitoring)). **Devices**
+and **Integrations** each have their own **Period** (**Last 24h**, **Last 7
+days**, **Last 30 days**) and the same three tables: **Current state**,
+**Outages** and **State changes**.
 
-Below it, **Integrations and cloud** shows the same for the entities that
-Meraki, Cato, FMC, Panorama, Appgate, OPNsense, AWS, Azure and GCP report; see
-[Availability tracking](Meraki-Topology#availability-tracking). A
+**Devices** (`/monitoring/availability`, the tab's first view) shows
+**Devices tracked**, **Currently Up**, **Currently Down**, **Avg Uptime**
+and **Outages**, filtered by **Group**. Every poll records a state change
+when a device (poll ok or failed) or an interface (up or down) changes
+state; the **Component** column of **Outages** and **State changes** says
+which: `device`, or the interface. An outage with no end is **Ongoing**.
+
+**Integrations** (`/monitoring/availability/integrations`) shows the same
+for what Meraki, Cato, FMC, Panorama, Appgate, OPNsense, AWS, Azure and GCP
+report (sites, devices, uplinks, tunnels, cloud connections, each named by
+its type), with **Tracked**, **Up**, **Degraded**, **Down**, **Avg Uptime**
+and **Outages**, filtered by **Source**, **Type**, **State** and a search;
+see [Availability tracking](Meraki-Topology#availability-tracking). A
 table lists each source's last full collection and last
 [status read](#source-status-reads) (**Failed** with the reason when the
 last one did not work). An
@@ -1935,21 +2003,29 @@ OPNsense firewall's certificates in use are listed there too (type
 **Certificate**), degraded from 30 days before they expire and alerted per
 expiry tier (warning from 30 days, critical from 7 days and once expired;
 see [Certificates](OPNsense-Topology#certificates)). Its
-**Avg traffic** column gives the mean traffic in and out of the entities
+**Avg traffic** column gives the mean traffic in and out of the rows
 whose vendor reports it (OPNsense tunnels and OpenVPN servers, see
 [Tunnel traffic](OPNsense-Topology#tunnel-traffic); Cato Socket WAN
 links and IPsec site tunnels, Meraki AutoVPN tunnels, AWS VPN and Direct
 Connect connections, Azure gateway connections and ExpressRoute circuits,
 from the vendor's own five- or 20-minute buckets, see
 [Tunnel and circuit traffic](Meraki-Topology#tunnel-and-circuit-traffic-of-the-clouds)),
-and **Measurements** opens the charts of what is measured for an entity:
+and **Measurements** opens the charts of what is measured for a row:
 the latency, jitter and loss of an OPNsense gateway, a Meraki uplink or
 AutoVPN tunnel or a Cato WAN link, the traffic in and out of a tunnel (for
 OPNsense an average between two readings: the monitoring polls of a
-firewall in the inventory, else its collections). The
-**Meraki alerts**, **Cato egress vs cloud allow-lists** and
+firewall in the inventory, else its collections).
+
+### Vendor alerts
+
+**Alerts > Vendor alerts** (`/monitoring/alerts/vendor`) lists what the
+vendors report themselves: the **Meraki alerts**, **Cato alerts**, **AWS
+alerts** and **Azure alerts** feeds, then the **Cato egress vs cloud
+allow-lists** and
 [**Cato shared hosts vs Azure**](Cato-Topology#shared-hosts-check-azure)
-panels follow.
+checks. Each panel says when it has nothing to list. A feed alert on an
+inventory device also raises an alert in the **Alerts** list (its
+**Source** filter keeps one feed's).
 
 Each alert feed panel (**Meraki alerts**, **Cato alerts**, **AWS alerts**,
 **Azure alerts**) has a search box that matches the alert's name and
@@ -1966,7 +2042,7 @@ them. Click a column heading (**Severity**, **Alert**, the device or
 resource, the organization or account, **Started**, **Last seen**) to sort
 the alerts listed by it, and again to reverse it; the list starts with the
 open alerts, most severe first. **Open in Alerts** opens the
-[Alerts](#alerts) tab on the alerts the feed raised on inventory hosts,
+[Alerts](#alerts) list on the alerts the feed raised on inventory devices,
 acknowledged ones too (an alert on a device that is not in the inventory
 goes to the notification channels and is listed in the panel only).
 
@@ -2038,7 +2114,7 @@ Open it with **Detail** on the Devices tab or a tile on the Dashboard.
 
 The info bar shows **Hostname**, **IP**, **Type**, **Liveness**, **CPU**,
 **Memory**, **Interfaces** (up / down / admin down), **Uptime** and **Last
-Poll**, and the matching IPAM subnet when there is one. A host serving
+Poll**, and the matching IPAM subnet, in the host's VRF, when there is one. A host serving
 DHCP pools shows them below, with their [utilization](#dhcp-pool-utilization).
 
 | Liveness | Meaning |
@@ -2050,7 +2126,7 @@ DHCP pools shows them below, with their [utilization](#dhcp-pool-utilization).
 
 | Tab | Shows |
 |---|---|
-| **Overview** | CPU %, Memory %, Response Time (ms) and Packet Loss (%) charts |
+| **Overview** | CPU %, Memory %, Response Time (ms) and Packet Loss (%) charts; for an APC UPS, [its own charts](APC-Smart-UPS) in place of CPU and memory |
 | **Interfaces** | Every interface with status, speed, in, out and utilization, traffic charts for the 12 busiest, and the interface addresses |
 | **Interface Errors** | Error and discard counts, trend charts and error events |
 | **Flow** | Flow records this device exported (hidden when Traffic Analysis is hidden) |

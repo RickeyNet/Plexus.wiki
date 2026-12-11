@@ -322,7 +322,7 @@ key), passwords, secrets and tokens are dropped.
 
 ## Availability tracking
 
-Each collection also records the state of what it reports, shown under **Monitoring > Availability > Integrations and cloud** with uptime, outages and alerts: the FTDs (devices), their outside uplinks, site-to-site tunnels (up/down from the FMC's tunnel status) and HA and cluster links. The FMC itself, remote access users and VPN peers are left out. The state mapping, alerting and retention are described in [Meraki in the Topology Map](Meraki-Topology#availability-tracking).
+Each collection also records the state of what it reports, shown under **Monitoring > Availability & SLA > Integrations** with uptime, outages and alerts: the FTDs (devices), their outside uplinks, site-to-site tunnels (up/down from the FMC's tunnel status) and HA and cluster links. The FMC itself, remote access users and VPN peers are left out. The state mapping, alerting and retention are described in [Meraki in the Topology Map](Meraki-Topology#availability-tracking).
 
 ## API reference
 

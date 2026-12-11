@@ -485,7 +485,7 @@ in those shapes. DNS resolution is covered by the DNS synthetic probes
 | Cisco Meraki MX / Z | `GET /devices/{serial}/appliance/dhcp/subnets` per appliance network | Yes | Switch (MS) DHCP servers not read. |
 | OPNsense | config.xml DHCPv4 ranges (ISC, Kea, Dnsmasq) counted against the collected leases | Yes | Needs the Config backup option for the ranges; IPv6 ranges not tracked. |
 | Kea, Windows DHCP, Infoblox (IPAM DHCP servers) | Scope counts of each IPAM sync | Yes | Only servers added under IPAM > DHCP. |
-| Cato | n/a | Gap | The API gives each site's DHCP range and a bounded known-host list, no lease or usage counter; not derived. |
+| Cato | Each collection: site network ranges of DHCP type DHCP range, counted against the site's known hosts (DHCP leases, reservations, hosts seen in 7 days) and static hosts; IPv4 VPN pools (dynamic IP allocation ranges, default remote user range) counted against the connected remote users and SDP static IP allocations. Stored as the scopes of the account's collection-fed IPAM DHCP server (provider `cato`) | Yes (derived) | No lease or usage counter in the API: use is derived from the hosts read (at most 1000 known hosts a site) and a pool's size is taken to be its usable addresses (Cato does not document which it hands out). A range on the account default or a relay has no pool. Not checked against a live account. |
 | AWS, Azure, GCP | n/a | n/a | No customer-run DHCP pools (the clouds assign addresses). |
 | Fortinet, Juniper, Arista, PAN-OS, Appgate, FMC, Panorama | n/a | Gap | Not read; the stored snapshots hold no pool usage. |
 
@@ -505,10 +505,10 @@ controller or organization.
 
 | Vendor / platform | Source | AP state | Clients | Channel utilization | Notes |
 |---|---|---|---|---|---|
-| Cisco AireOS WLC | SNMP: AIRESPACE-WIRELESS-MIB, CISCO-LWAPP-AP-MIB | Yes (oper / admin status, absent = down) | Yes, per radio | Yes, per radio | |
+| Cisco AireOS WLC | SNMP: AIRESPACE-WIRELESS-MIB, CISCO-LWAPP-AP-MIB | Yes (oper / admin status, absent = down) | Yes, per radio | Yes, per radio | A radio that is off shows as off (`bsnAPIfOperStatus`). |
 | Cisco Catalyst 9800 (IOS XE) | SNMP: the same tables | Yes (listed = joined, absent = down) | Yes if the load table answers | Yes if the load table answers | Which AIRESPACE tables each 9800 release answers is not confirmed. |
-| Cisco Meraki MR / CW | Organization wireless clients overview and channel utilization by device, in each collection | Yes (device status; down alerts through availability tracking) | Yes, per AP | Yes, per band (hour average) | Connection failure statistics not read. |
-| HPE Aruba ArubaOS controller | SNMP: WLSX-WLAN-MIB | Yes (up / down) | Yes, per radio | Yes, per radio | 6 GHz radios read as 2.4 / 5 GHz (band told from the channel). |
+| Cisco Meraki MR / CW | Organization wireless clients overview, channel utilization, radio overrides, radio statuses (beta) and RF profiles by device, in each collection | Yes (device status; down alerts through availability tracking) | Yes, per AP | Yes, per band (hour average) | A radio set to Off on the AP, turned off by its RF profile or down by its status shows as off. Connection failure statistics not read. |
+| HPE Aruba ArubaOS controller | SNMP: WLSX-WLAN-MIB | Yes (up / down) | Yes, per radio | Yes, per radio | Band of each radio (2.4, 5, 6 GHz) from its type. No radio on/off column in the MIB: only a radio on channel 0 shows as off. |
 | Aruba Instant, Aruba Central | n/a | Gap | Gap | Gap | Not read (no virtual controller MIB read, no Central API integration). |
 | Juniper Mist, Fortinet FortiAP, Ubiquiti, others | n/a | Gap | Gap | Gap | No integration. |
 | Cato, AWS, Azure, GCP | n/a | n/a | n/a | n/a | No wireless. |
@@ -1069,9 +1069,10 @@ Monitoring > Events > Security (IDS) (`GET /api/monitoring/security-events`).
     the whole-host `qos_drop_pct_max` and `qos_priority_drop_bps` rule
     metrics); and a check against a live device. See QoS class statistics
     above.
-17. DHCP pool usage for Cato sites (no lease counter in the API), Fortinet
-    and Juniper DHCP servers, Meraki switch DHCP servers and DHCP lease
-    churn (see DHCP pool utilization above).
+17. DHCP pool usage for Fortinet and Juniper DHCP servers, Meraki switch
+    DHCP servers and DHCP lease churn (see DHCP pool utilization above).
+    Cato pool usage is derived from the hosts a collection reads, not a
+    Cato counter.
 18. Route table history beyond the SSH captures of inventory hosts: a
     PAN-OS route parser, SNMP `inetCidrRouteTable` for hosts with no SSH
     read, IPv6 tables on the Cisco family, AS paths (hijack and AS-path

@@ -414,7 +414,10 @@ Click a VPC for its tabs:
 - **VLANs**: the subnets (CIDR, name, availability zone, route table, where
   the default route goes, free addresses, network ACL). A dual-stack subnet
   has a row for each IPv6 range too, with where `::/0` goes; its free
-  addresses are on the IPv4 row
+  addresses are on the IPv4 row. Wherever the details name a subnet (an
+  instance, a gateway, a file system, a service, a network ACL) they give
+  every range of a dual-stack one: "core-app (198.51.100.0/24,
+  2001:db8:10::/64)"
 - **Routing**: every route of every route table of the VPC
 - **Firewall**: the security group rules and the network ACL rules
 
@@ -602,7 +605,7 @@ terminated offline. vCPUs and memory are not collected. See
 
 ## Availability tracking
 
-Each collection also records the state of what it reports, shown under **Monitoring > Availability > Integrations and cloud** with uptime, outages and alerts: the instances drawn on the map, the transit, VPN, NAT and Direct Connect gateways and the Direct Connect connections (devices), site-to-site VPN connections (up when a tunnel is UP), Direct Connect connections, virtual interfaces and gateway associations (circuits), VPC peerings, transit gateway and VPN gateway attachments (links), and the services listed in the VPC details (RDS / Aurora instances, clusters and proxies, load balancers, VPC endpoints, EFS, ElastiCache, OpenSearch, MSK, Redshift and Redshift Serverless) as services, by their state: for example a load balancer `active` is up, `active_impaired` degraded, `provisioning` unknown and `failed` down; a database `available` or `backing-up` is up and `stopped` down (see [Cloud managed services](Meraki-Topology#cloud-managed-services)). VPCs, customer gateways and Classic Load Balancers (they report no state) are left out. The state mapping, alerting and retention are described in [Meraki in the Topology Map](Meraki-Topology#availability-tracking).
+Each collection also records the state of what it reports, shown under **Monitoring > Availability & SLA > Integrations** with uptime, outages and alerts: the instances drawn on the map, the transit, VPN, NAT and Direct Connect gateways and the Direct Connect connections (devices), site-to-site VPN connections (up when a tunnel is UP), Direct Connect connections, virtual interfaces and gateway associations (circuits), VPC peerings, transit gateway and VPN gateway attachments (links), and the services listed in the VPC details (RDS / Aurora instances, clusters and proxies, load balancers, VPC endpoints, EFS, ElastiCache, OpenSearch, MSK, Redshift and Redshift Serverless) as services, by their state: for example a load balancer `active` is up, `active_impaired` degraded, `provisioning` unknown and `failed` down; a database `available` or `backing-up` is up and `stopped` down (see [Cloud managed services](Meraki-Topology#cloud-managed-services)). VPCs, customer gateways and Classic Load Balancers (they report no state) are left out. The state mapping, alerting and retention are described in [Meraki in the Topology Map](Meraki-Topology#availability-tracking).
 
 ### VPN and Direct Connect traffic
 
@@ -624,7 +627,7 @@ Availability tracking stores each period once, at its end time (the three
 hours span three hourly discoveries, so a missed discovery leaves no gap),
 with daily rollups; the newest period shows in the connection's details
 (*Traffic*), the history and the average traffic in **Monitoring >
-Availability > Integrations and cloud**. A refused or failed read is one
+Availability & SLA > Integrations**. A refused or failed read is one
 warning in the discovery report (section `link_metrics`, with the IAM
 action to add) and does not stop the removal of what is gone. AWS notes
 that `TunnelDataIn` / `TunnelDataOut` also count status checks and ARP /
