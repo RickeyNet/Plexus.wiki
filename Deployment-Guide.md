@@ -307,7 +307,7 @@ the limit get `413`.
 |------|---------------------|
 | everything else | `10m` / `APP_MAX_REQUEST_BODY_MB` (10 MB) |
 | `POST /api/upgrades/images` (software images) | `2100m` / `PLEXUS_MAX_IMAGE_UPLOAD_MB` (2048) + 1 MB |
-| `POST /api/geo/floors/<id>/image` (floor plans) | `25m` / 20 MB + 1 MB |
+| `POST /api/geo/floors/<id>/image`, `/api/geo/floors/<id>/plans`, `/api/geo/floors/<id>/plans/<id>/image` (floor plans) | `25m` / 20 MB + 1 MB |
 
 The upload paths are listed in `location` blocks in `deploy/nginx.conf` and in
 `netcontrol/body_limit.py`; keep the two in agreement. If you raise
@@ -1118,6 +1118,15 @@ Export the proxy's root CA from the host's trust store as PEM and put it in
 `deploy/build-ca/` as a `*.crt` file (see `deploy/build-ca/README.txt` for
 the export commands), then rebuild. Every build stage trusts the
 certificates in that directory; git ignores them, so they stay on the host.
+The app in the image trusts them as well.
+
+### The app reports that it does not trust a host's certificate
+
+A floor plan image "not downloaded", an advisory feed check with "the
+server's TLS certificate is not trusted", or a vendor API collection that
+fails its certificate check: the same proxy re-signs what the running app
+requests. Put its root CA in `certs/trusted-ca/` and restart the app; no
+rebuild is needed. See [FIREWALL.md](Firewall-Rules), section 7d.
 
 ### `apt` sits on "Waiting for cache lock ... held by process NNNN (unattended-upgr)"
 
