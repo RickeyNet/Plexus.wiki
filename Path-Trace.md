@@ -22,6 +22,8 @@ it.
 
 - Permission: the `topology` feature
 - API: `GET /api/topology/path`, see [API reference](#api-reference)
+- To be told when a path changes, see [Saved paths](#saved-paths); for the path of
+  last week, see [A trace as of a past date](#a-trace-as-of-a-past-date)
 - To check many source networks against one destination, or many, at once, see the
   [Reachability sweep](#reachability-sweep)
 
@@ -95,6 +97,143 @@ control character is outlined in red with a message under the box, and the
 legs are not traced until it is fixed. The legs are traced again half a
 second after you stop typing.
 
+## The URL of a trace
+
+A trace has its own address, so you can bookmark it, send it, or open it from
+the place the problem shows:
+
+`/topology?trace_src=192.0.2.10&trace_dst=198.51.100.20&trace_traffic=tcp/443`
+
+| Parameter | Value |
+|---|---|
+| `trace_src` | The source: an IP address, a network, or the DNS name of a collected host |
+| `trace_dst` | The destination: the same, or the name of an internet application |
+| `trace_traffic` | What you would type in **Traffic**; left out: any traffic |
+
+- The map opens with Path Mode on and the view on the path. While Path Mode
+  is open, the address in the browser follows the trace as you change it. It
+  holds a trace of one or two ends that are subnets, addresses or
+  applications; with more ends, or a device or site as an end, it names no
+  trace. The **User name** and the **As of** date are never in it.
+- With one end left out, the Path card asks for it. A source you add to a
+  trace that has only its destination goes before it.
+- An address several sites have is asked for in **is at**, as when you type
+  it. An address in no collected subnet is still traced, as far as the
+  collected data reaches.
+
+These places link to a trace (the link shows to users with the `topology`
+feature):
+
+| Place | Link | Source and destination |
+|---|---|---|
+| A path test's detail ([Path Tests](Path-Tests)) | **Trace path** | Where the test runs from, to its target, with the test's protocol and port |
+| A probe's detail ([Service Monitoring](Service-Monitoring)) | **Trace path** | Where the probe runs from, to the host and port it checks (a DNS probe: its DNS server) |
+| The device page | **Trace from here**, **Trace to here** | The device's address is one end; the map asks for the other |
+
+Where a check runs from is the address of the remote poller that runs it, as
+last reported, or for the Plexus server the address saved under
+[Check connectivity](Software-Versions-and-Vulnerabilities#check-connectivity). Until that one
+is saved, a path test's trace starts at its first hop that is an inventory
+device, and a probe's trace asks for the source.
+
+## A path test run on the map
+
+**Show on map** in a path test's detail opens the map with the hops of the
+run shown there: the newest, or the one selected in **Run history**
+(`/topology?path_test=<id>`, with `&path_run=<run id>` for a chosen run). A card above the map lists every hop: its address, its device on the
+map and its round trip time. The devices are highlighted, and between two
+hops in a row the shortest way over the links that are up. That stretch is
+drawn from the map, not measured: switches between two routers answer no
+traceroute. Nothing is drawn across a hop that did not answer or is on no
+device of the map.
+
+**Trace path** on the card compares the run with what the collected routes
+and rules say. **Close** takes the run off the map. The card needs the
+`monitoring` feature as well as `topology`, and shows only the runs of tests
+you can read.
+
+## A trace as of a past date
+
+Set **As of** in the Path card to a past date and time (your local time) and
+the legs are traced with what Plexus kept from then; empty it for today.
+
+| Read from | As of the date |
+|---|---|
+| Inventory devices | The route table and the configuration backup in force then: the newest of each stored by that time |
+| Meraki, Cato, Panorama, FMC, Appgate, OPNsense | The newest collection by that time, when it is still kept (the last 10 of each source) |
+| The devices, and which are linked | Today's map: past maps are not kept |
+| Cloud accounts | Not traced: cloud discovery keeps no history |
+
+What was not kept is never filled in with today's data. The trace names the
+devices with no route table or backup from that time and reads *Check
+incomplete* where the flow depends on one. The state of a link is shown only
+when the source's collection of then has it, and the switch ports, interface
+figures and firewall log lines, which are today's, are left out.
+
+How far back you can go follows the retention: route tables are kept for the
+monitoring **Retention (days)** (default 30) and configuration backups for
+their own (default 90), and the one in force when that period starts is kept
+too. See [Data retention](Data-Retention).
+
+The date is not part of the trace's URL, the trace history or the HTML export.
+
+## Saved paths
+
+A saved path is a trace kept under a name. Plexus runs it on a schedule and
+alerts when the verdict or the hops change.
+
+1. Trace the path in **Path Mode**, between two subnets or addresses or to an
+   internet application.
+2. Select **Save path** under the leg (needs **Modify** on topology), give it
+   a name, choose **How often** (every 5 minutes to every week; default every
+   hour) and whether to **Alert when the verdict or the hops change**.
+   Without **Run on a schedule** it runs only by hand, and never alerts.
+
+Saving runs it once: that result is what the path is *expected* to be.
+**Saved paths** in the Path card lists them all. Select one for its state, its
+runs and its alerts (`/topology?saved_path=<id>`).
+
+| Status | Meaning |
+|---|---|
+| As expected | The newest run has the verdict and hops of the expected one |
+| Changed | Its verdict or hops differ |
+| Error | The last run gave no result; the reason is shown, and the next run tries again |
+
+- A change is another verdict (of the trace, the request or the replies),
+  another device on the way, or another interface in or out of one. Equal-cost
+  paths count together, so which is listed first is no change. A rule or route
+  with other words on the same hops is none either, though it is stored as a
+  run of its own.
+- A changed path raises one alert, *A saved path changed*, under **Monitoring >
+  Alerts** (Source **Saved paths**): critical when the flow is now *Blocked*
+  or *No path*, else a warning. It names the old and new verdict and hops. It
+  resolves when a run is as expected again.
+- When the new path is right, select **Accept as expected**: the newest run
+  becomes the expected one and the alert resolves.
+- The trace reads what Plexus last collected, so a change on a device shows at
+  the first run after its route table or configuration was read again.
+- A run that says the same as the one before is counted on it. Runs are kept
+  for the monitoring **Retention (days)**; the expected and the newest run of
+  a path stay.
+- The schedule rests while monitoring is off. At most 200 paths can be saved.
+- A saved path is traced over the whole map, so users limited to selected
+  inventory groups have none. Everyone else with the `topology` feature reads
+  them.
+- What a saved path traces cannot be changed, since its runs answer that;
+  save another one instead. **Edit** changes its name, schedule and alert.
+
+### Comparing two runs
+
+**Compare two runs** in a saved path shows any two of its runs side by side:
+both verdicts, then the hops of the request and of the replies, each marked
+**Same**, **Changed**, **Added** or **Removed**. Under a hop of both runs stand
+the rules, NAT and routes that only that run has. The expected and the newest
+run are compared first.
+
+To compare today with a past date, enter the date at **As of** under **Runs**
+and select **Run as of this date**. Such a run is listed with the others and
+changes neither the status nor the alert.
+
 ## Trace history
 
 Plexus keeps your last 30 traces, so you can open one again without picking
@@ -146,7 +285,10 @@ any hop that is not ok, in place of the path drawn over the links; then:
    same traffic opened from the other side. Click it again to go back. The
    verdict of the other direction is always shown on the muted line below,
    so both are visible without clicking.
-3. **Ports end to end**: the ports of the traffic asked about that every
+3. **Source switch port** and **Destination switch port**: where each end is
+   plugged in, when it is one address. See [Switch ports and interface
+   state](#switch-ports-and-interface-state). Then **Ports end to end**: the
+   ports of the traffic asked about that every
    rule set on the way lets through, for example *allowed tcp 443 · udp 53;
    in part tcp 80*. See [Which ports are allowed](#which-ports-are-allowed).
 4. **Request** and **Replies**: the hops in order, each as
@@ -159,6 +301,10 @@ any hop that is not ok, in place of the path drawn over the links; then:
    set lets through. Every hop and item is listed; nothing is folded away.
    The replies are numbered from the destination back. A direction whose
    ports differ from the end-to-end line shows its own after its verdict.
+   Under the items of an inventory device, **Interface** lines show the
+   [state of the interfaces](#switch-ports-and-interface-state) the flow
+   crosses. A direction with several [equal-cost paths](#equal-cost-paths)
+   lists each other path below its hops; click one to open its hops.
 5. **Asymmetric routing**, which compares the two lists above it: *no* when
    the replies take the same hops back; *yes* in amber, spelling out the way
    the request passed and the way the replies pass, then where they part
@@ -183,10 +329,14 @@ At each device the trace takes these steps in this order:
    that does not allow the source blocks the flow there.
 2. **Ingress policies.** The rule sets the device applies to traffic coming
    in on that kind of interface: from the LAN, from the WAN or from a tunnel.
-3. **Route lookup.** The longest matching prefix wins. On a tie a connected
+3. **Route lookup.** First the [route-map](#route-maps-policy-based-routing)
+   on the ingress interface of an inventory device, when it has one. Where
+   that leaves the flow to the route table, the longest matching prefix wins. On a tie a connected
    route beats a static route, then policy-based, then VPN and dynamic
-   routes, then a default route; then the lower metric. A blackhole route or
-   no route at all blocks the flow.
+   routes, then a default route (a blackhole one included); then the lower metric; then, for the static
+   routes of a FortiGate, the lower
+   [priority](#inventory-devices-and-configuration-backups). A blackhole
+   route or no route at all blocks the flow.
 4. **Egress policies.** The rule sets the device applies to traffic leaving
    towards the LAN, over a tunnel or on the WAN. They see the real
    addresses. FTD access control matches the security zones of the ingress
@@ -331,6 +481,85 @@ interface address hides no longer matches the protected networks and leaves
 unencrypted, which is why a flow to a network behind the VPN needs an
 identity NAT rule, a NAT exemption, ahead of the interface PAT. When NAT
 moves the source out of the protected networks, the hop says so.
+
+### Equal-cost paths
+
+When a device holds several routes to the same prefix of the same kind,
+metric, distance and (FortiGate) priority, with different next hops, it picks one per connection,
+and Plexus cannot know which. The trace follows every one of them, for the
+request and for the replies, up to 8 paths a direction. When several devices
+on the way have such a choice, each combination is a path of its own: a
+firewall can allow a flow from one interface to another and block it between
+two others. The replies traced are those to the request path shown. A Meraki
+appliance whose uplinks are all active counts as one such device; a standby uplink does
+not.
+
+The direction shows the path with the best verdict (for the replies, among
+equals, the one the request took). At the hop where the paths part, an
+**Equal-cost paths** item names each next hop and what the path over it came
+to. The other paths are listed under the hops, each with its own verdict and
+hops, and the summary counts them: *Equal-cost paths followed: 2 (1 allowed,
+1 blocked).*
+
+The verdict covers all of them. When one path works and another is blocked,
+has no path or is allowed in part, the direction is **Allowed in part**; when
+another could not be decided, or was not followed because there are more than
+8, it is **Check incomplete**. When every path followed is blocked it is
+**Blocked**. The summary says when paths were not followed, and at least how
+many. A port is *allowed* only when every path allows it. Routes over a vendor's own overlay (Meraki AutoVPN, Cato, Appgate) are not equal-cost
+paths: the vendor picks one by its own priorities.
+
+### Route-maps (policy-based routing)
+
+A route-map bound to an interface of an inventory device (`ip policy
+route-map` on Cisco IOS, IOS-XE and NX-OS, `policy-route route-map` on ASA
+and FTD) is read from its configuration backup and decides the next hop of
+what comes in on that interface, ahead of the route table. Entries are tried
+in order:
+
+- a `permit` entry that matches sends the flow to its `set ip next-hop` (the
+  first on a connected network that is up; every one with `load-share`, as
+  equal-cost paths), `set interface` (`Null0` drops it) or `set vrf`
+- `set ip default next-hop` and `set default interface` are used only when
+  nothing but a default route covers the destination
+- a `deny` entry, an entry that sets only markings (DSCP, precedence...), or
+  no match leaves the flow to the route table
+
+The hop names the entry, for example *Route-map TO-PROXY 10*. An entry that
+holds only part of the traffic asked about makes the verdict *Allowed in
+part*. An entry that may match but is not decided makes it *Check
+incomplete*, and the route table is followed: one that also matches on packet
+length or a prefix list, one whose access list is not defined, or one whose
+next hop is on no connected network. A next hop that depends on a tracking
+object is taken as up, and the hop says so. Only IPv4 route-maps are read.
+
+### Switch ports and interface state
+
+Two things Plexus has measured are shown with a trace. They come from its
+stored data, never change the verdict, and are not part of a
+[reachability sweep](#reachability-sweep) or the HTML export.
+
+**Switch ports.** For an end that is one address, the switch and port it was
+last seen on, with its VLAN, MAC address and the time. The MAC address comes
+from the ARP table of the device the end is on, or for a Meraki network from
+its client list; the port from the MAC tables, where a port that carries many
+addresses is an uplink and is never named. When that device has no entry, the
+address is looked up everywhere, and the line says it was *found by the
+address alone*. When no port is known the line says what is: no entry for the
+address, a MAC address not learned on an access port, or a cloud resource
+that holds it. This needs the MAC tracking feature; a user limited to some
+inventory groups sees the switches of those groups only.
+
+**Interface state.** Each hop through an inventory device lists the
+interfaces the flow comes in and goes out on: the one the route names, and
+the port of the link to the next device when that is another one, as with a
+VLAN interface. Each shows its utilization, the traffic in and out, errors
+and drops per second (both directions together) between the last two polls,
+and when it was read. A line with errors, drops or at least 80% used is
+amber. *Not measured* means the poll has no two readings of it, as for a VLAN
+interface the device keeps no counters for. Devices Plexus knows only through
+an API source (Meraki, Cato, AWS, Azure, GCP...) and that are not inventory
+devices have no such counters; a note names them.
 
 ### What is not collected
 
@@ -747,7 +976,7 @@ view the finding's **Resource** opens; both endpoints need the
 | Palo Alto Panorama | Security rules in the order each firewall applies them (shared, device group and ancestors, pre then post, the intrazone and interzone default rules) with their zones, addresses and services, NAT rules, connected routes, GlobalProtect address pools on their gateway's tunnel interface (a flow from a pool address enters in that interface's zone), the firewall's routing table (static, BGP, OSPF) or else its configured static routes, IPsec tunnels and their state | Rules configured on the firewall itself, App-ID (a rule with applications or `application-default` is unknown when it matches), users, URL categories, FQDNs and dynamic address groups, routes learned by BGP or OSPF when the routing table was not read; see [panorama-topology.md](Panorama-Topology#search-and-path-mode) |
 | Cato | The hops: Socket or remote user, PoP, Cato Cloud, PoP, Socket; the WAN firewall rules for a destination a site's range or a user's address covers (WAN traffic) and the internet firewall rules for any other destination, a private one included (internet traffic), applied once at the PoP the flow enters by; a remote user's Split Tunnel rule (the first enabled one that matches the user, by name or users group membership, else all traffic to Cato): the global IP ranges of a *route all to Cato except* rule leave the device directly and the rest goes to the PoP, the global IP ranges of a *route only selected* rule go to the PoP and the rest leaves the device directly; a rule whose source network (any managed or unmanaged network) the configuration cannot decide is settled by the Split Tunnel configuration the user's Cato Client reported for the device connected now (its latest Client Connectivity Policy event): *Disabled* is all traffic to Cato, *Admin Defined* or *User Defined* decides the rule when only one rule that may apply has that mode; a user in Office Mode is behind the site, where the policy does not apply; at the Cato Cloud, the INTERNET Network Rules: the first rule that matches on addresses, its route and the allocated IP the flow leaves from, with the rules ahead of it that match only by name listed ([details](#cato-network-rules-and-the-egress-address)) | The shared public address of a PoP (a flow leaving behind one has an unknown public source), the contents of custom categories, the internet path of a backhauled flow; routes learned by BGP; rule objects Plexus cannot turn into addresses (groups and users groups whose members were not read in full or include a host or VLAN, containers, applications, categories, countries) make a rule that matches *unknown*; a group or users group read in full is resolved to its members' addresses (a users group to its connected members' VPN addresses); a user's default route is *unknown* when its Split Tunnel rule names domains, FQDNs, applications or a global IP range that was not read, covers web traffic only, is user-defined, when a rule ahead of it may apply (users groups whose members were not read in full, managed networks with no Client report for the current device or a report that fits several rules, an OS or country Cato did not report), or when the policy was not collected; the network of the user's device (its local subnet, and its local address unless the Meraki client table places it; see [A remote user's direct traffic](#a-remote-users-direct-traffic)); see [cato-topology.md](Cato-Topology#search-and-path-mode) |
 | Appgate SDP | The hops: user, Gateway. Each Gateway applies the **Entitlements** of its site (sources the tunnel addresses of the connected users that hold each one, default deny) and its **Allowed destinations**, routes each user's tunnel address back over the tunnel, and translates the client pool when the site uses SNAT; a user routes what its entitlements cover to the Gateway that grants them and has no other route (split tunnel) unless a site is its default gateway | Entitlement hosts that are names (`dns://`, `aws://`...), HTTP method rules and, without the per-user access details, which users hold an entitlement; see [appgate-topology.md](Appgate-SDP-Topology#search-and-path-mode) |
-| Inventory devices | Read from the latest route capture and configuration backup, which **Sources → All other devices (SSH) → Collect**, the monitoring poll (routes) or a Config Backups policy (configuration) write; see [below](#inventory-devices-and-configuration-backups). The routes of the latest SSH route table capture, with every VRF's table where the platform lists them (Cisco IOS, IOS-XE, NX-OS, IOS-XR, ASA and FTD, Arista EOS, Juniper Junos, Fortinet FortiOS, Aruba AOS-CX and AOS-Switch); for an OPNsense firewall, the routing table and interface addresses its collection stores instead of an SSH capture. From the latest successful [configuration backup](#inventory-devices-and-configuration-backups) of those platforms: the access lists applied to each interface, in and out (switches and routers, Junos filters), the stateful rule sets of a firewall (ASA / FTD access groups and security levels, SRX security policies, FortiGate firewall policies), their NAT rules, the interface addresses, secondaries, zones, VRFs and HSRP / VRRP / GLBP / VARP / active-gateway addresses, and the connected and static routes of the VRFs the capture lacks | Access lists of a device without a successful configuration backup, or of a platform Plexus does not read (PAN-OS: trace it through a Panorama); objects, object groups, address books, applications, services and port names the configuration does not define, FQDN, geography and wildcard objects, wildcard masks that are not a prefix, time ranges and schedules, DSCP, TCP flag and ICMP type matches, users, identities and security groups, negated matches (a rule that uses one is *unknown* when it matches; users and identities are decided for a trace from a user); IPv6 access lists and policies, port and MAC access lists, VLAN access maps, classifier and traffic policies, policy-based routes, zone-based firewall policies, inspection and application services, VPN tunnels, other VDOMs and contexts; without a route capture, the routes learned by the routing protocols the configuration runs |
+| Inventory devices | Read from the latest route capture and configuration backup, which **Sources → All other devices (SSH) → Collect**, the monitoring poll (routes) or a Config Backups policy (configuration) write; see [below](#inventory-devices-and-configuration-backups). The routes of the latest SSH route table capture, with every VRF's table where the platform lists them (Cisco IOS, IOS-XE, NX-OS, IOS-XR, ASA and FTD, Arista EOS, Juniper Junos, Fortinet FortiOS, Aruba AOS-CX and AOS-Switch); for an OPNsense firewall, the routing table and interface addresses its collection stores instead of an SSH capture. From the latest successful [configuration backup](#inventory-devices-and-configuration-backups) of those platforms: the access lists applied to each interface, in and out (switches and routers, Junos filters), the stateful rule sets of a firewall (ASA / FTD access groups and security levels, SRX security policies, FortiGate firewall policies), their NAT rules, the interface addresses, secondaries, zones, VRFs and HSRP / VRRP / GLBP / VARP / active-gateway addresses, and the connected and static routes of the VRFs the capture lacks | Access lists of a device without a successful configuration backup, or of a platform Plexus does not read (PAN-OS: trace it through a Panorama); objects, object groups, address books, applications, services and port names the configuration does not define, FQDN, geography and wildcard objects, wildcard masks that are not a prefix, time ranges and schedules, DSCP, TCP flag and ICMP type matches, users, identities and security groups, negated matches (a rule that uses one is *unknown* when it matches; users and identities are decided for a trace from a user); IPv6 access lists and policies, port and MAC access lists, VLAN access maps, classifier and traffic policies, policy-based routes other than Cisco route-maps, zone-based firewall policies, inspection and application services, VPN tunnels, other VDOMs and contexts; without a route capture, the routes learned by the routing protocols the configuration runs |
 | AWS | Route tables, transit gateways, VPC peerings, network ACLs, security groups, as in [the AWS check of a path](AWS-Topology#the-aws-check-of-a-path) | See that section |
 | Azure | Effective routes and network security groups, as in [the Azure check of a path](Azure-Topology#the-azure-check-of-a-path) | See that section |
 | GCP | Subnet, peering, static and dynamic routes, VPN tunnels, Cloud NAT and VPC firewall rules, as in [the GCP check of a path](GCP-Topology#the-gcp-check-of-a-path) | See that section |
@@ -855,8 +1084,8 @@ table for come from the configuration, and so do all of them when there is
 no capture, the routes the routing protocols learn then being *not
 collected*. What the configuration uses and Plexus does not read (IPv6, MAC
 and port access lists, VLAN access maps, classifier and traffic policies,
-policy-based routes, zone-based firewall policies, inspection, VPN tunnels,
-other VDOMs and contexts...) is listed as not collected. An entry Plexus
+policy-based routes other than [Cisco route-maps](#route-maps-policy-based-routing),
+zone-based firewall policies, inspection, VPN tunnels, other VDOMs and contexts...) is listed as not collected. An entry Plexus
 cannot turn into addresses, protocols and ports (an object, group, address
 book, application or port name the configuration does not define, an FQDN,
 geography or wildcard object, a wildcard mask that is not a prefix, a time
@@ -903,7 +1132,7 @@ collected. On an FTD, the LINA access list is read with its `ifc` interfaces
 as zones; a permit entry of a rule LINA labels other than *L4 RULE* is
 *unknown*, since Snort may still decide it by application, URL or user. Not
 collected: site-to-site and remote access VPN, inspection policies, multiple
-context and transparent mode, policy-based routes, IPv6, EtherType and
+context and transparent mode, IPv6, EtherType and
 WebVPN access lists, and the pre-8.3 `nat` / `global` / `static` syntax.
 
 **Juniper SRX.** The security policies are one stateful rule set: the
@@ -937,6 +1166,19 @@ tunnels, policy routes, SD-WAN rules, load-balance and FQDN virtual IPs. In
 NGFW policy-based mode the security policies are not read, so every policy
 entry is *unknown*. An interface address learned by DHCP or PPPoE is not in
 the configuration; the route capture supplies its network.
+Without a route capture the trace uses the static routes of the saved
+configuration: the lowest distance wins, then the lowest priority, so a
+backup route of the same distance and a higher priority carries nothing while
+the primary is installed. Routes equal in both are
+[equal-cost paths](#equal-cost-paths). A route that sets no priority has the
+FortiOS default (0 before 7.0.3, 1 since), and a static route over SD-WAN has
+the priority of each SD-WAN member. A static route out of an interface the
+configuration shuts down is not used, on any platform. With a route capture
+the routes are those of the capture, and the same rule applies to the
+priority it prints: in `[10/0] via 203.0.113.1, wan1, [5/0]` the distance is
+10 and the priority 5 (none printed counts as 0). The FortiGate lists a
+standby route of the same distance beside the primary; the trace follows only
+the primary, until a later capture no longer lists it.
 
 **OPNsense.** Read from the `config.xml` the OPNsense collection stores as
 the host's config backup. Each interface's filter rules are a stateful
@@ -1001,6 +1243,10 @@ cases differ: one the replies pass but that never saw the request drops
 them; one the request passed but the replies skip sees only half the
 connection, so its connection state never completes and it can drop the
 rest of the connection.
+
+With [equal-cost paths](#equal-cost-paths) through different devices the
+request and the replies of one connection may part even when the paths shown
+match, so the line says *unknown* and why.
 
 The replies to a source an MX hid behind its uplink address are addressed
 to the MX itself: a vMX in NAT mode in a VPC gets them from the VPC,
@@ -1325,7 +1571,8 @@ the [trace history](#trace-history) of Path Mode.
 - Routes a device learns over BGP, OSPF or EIGRP are not collected, and
   policy-based routes on an FTD only in part. Inventory devices are traced
   from their latest SSH route capture (an OPNsense firewall: the capture
-  its collection stores) and configuration backup only. The
+  its collection stores) and configuration backup only, or those of the
+  date asked about. The
   monitoring poll reads the table with the device type's commands (`show
   ip route` and `show ip route vrf *` on IOS and IOS-XE, `vrf all` on
   NX-OS and EOS, `show route` on ASA, FTD, IOS-XR and Junos, `get router
@@ -1338,6 +1585,8 @@ the [trace history](#trace-history) of Path Mode.
 - A reply to an address a firewall translated the source to, when that
   address is on a transit network the next device is connected to, is
   delivered at that device and never walked back through the firewall.
+- Equal-cost paths are followed up to 8 a direction. The path a device picks
+  for one given connection is not predicted.
 - The ingress interface of a flow that arrives over a link with no address
   on the map is not known; rule sets that match on zones then match only
   in part.
@@ -1346,8 +1595,14 @@ the [trace history](#trace-history) of Path Mode.
 
 | Method | Path | Notes |
 |---|---|---|
-| `GET` | `/api/topology/path` | Traces a flow hop by hop. `source`, `destination`: an IP address or network (or the DNS name a cloud collector reported for a managed service), 1 to 253 characters. Optional `source_node`, `destination_node`: the map node ids of the devices that own the ends. Optional `protocol`: `tcp`, `udp`, `icmp`, `any` or empty for any traffic. Optional `port`: 0 to 65535. Optional `destination_app` (1 to 128 characters): an [application or domain](#internet-applications-and-domains) the flow is for; `destination` is then optional, and the result carries `destination_app` (`name`, `domain`, `address`, the address traced or `null` when none was found, and `categories`). One of `destination` and `destination_app` is required. Optional `source_user`: the [user the flow is from](#user-and-users-group-criteria), a name or an e-mail, trimmed, at most 128 characters and no control characters (else HTTP 400; over 256 HTTP 422); rules that name users or users groups are decided for it in the request, and the result carries `source_user`; empty asks about no user. Returns `applies`, `traffic`, `source`, `destination`, `verdict` (`allowed`, `blocked`, `unreachable`, `partial`, `unknown`), `summary`, `ports`, `asymmetric` (`status` `no`, `yes` or `unknown`, and `text`), `request` and `reply` (each `verdict`, `summary`, `ports` and `hops`) and `notes`. Each hop has `node`, `edge`, `label`, `site`, `provider`, `in`, `out`, `status` and `items`, and, on a request hop through an OPNsense firewall with firewall log evidence in the window, `log_evidence` (`window_hours`, `trace_says` `allowed`, `blocked` or empty, `rules` [`number`, `description`, `rule_key`, `logs_packets`, `passes`, `blocks`, `last_seen`], `flow` {`matched`, `passes`, `blocks`, `last_seen`, `rules`} or `null` when an end is no address or network, `contradiction`: a sentence when the log disagrees with the trace, else empty); each item `stage`, `status`, `where`, `text`, `rule` and, on the item that states a rule set's decision, `ports`. A `ports` value is `{"allowed": {"tcp": "80, 443", "icmp": "any"}, "partial": {"tcp": "8000-8080"}, "unknown": {}, "text": "allowed tcp 80, 443 · icmp; in part tcp 8000-8080"}`, with only the protocols asked about and only those that have ports in each list, or `null` for a direction that was not traced and for a trace that does not apply. A bad parameter returns HTTP 400 |
+| `GET` | `/api/topology/path` | Traces a flow hop by hop. `source`, `destination`: an IP address or network (or the DNS name a cloud collector reported for a managed service), 1 to 253 characters. Optional `source_node`, `destination_node`: the map node ids of the devices that own the ends. Optional `protocol`: `tcp`, `udp`, `icmp`, `any` or empty for any traffic. Optional `port`: 0 to 65535. Optional `destination_app` (1 to 128 characters): an [application or domain](#internet-applications-and-domains) the flow is for; `destination` is then optional, and the result carries `destination_app` (`name`, `domain`, `address`, the address traced or `null` when none was found, and `categories`). One of `destination` and `destination_app` is required. Optional `as_of`: a [past date](#a-trace-as-of-a-past-date) (ISO 8601; no zone: UTC; HTTP 400 unless it is in the past), which the result carries. Optional `source_user`: the [user the flow is from](#user-and-users-group-criteria), a name or an e-mail, trimmed, at most 128 characters and no control characters (else HTTP 400; over 256 HTTP 422); rules that name users or users groups are decided for it in the request, and the result carries `source_user`; empty asks about no user. Returns `applies`, `traffic`, `source`, `destination`, `verdict` (`allowed`, `blocked`, `unreachable`, `partial`, `unknown`), `summary`, `ports`, `asymmetric` (`status` `no`, `yes` or `unknown`, and `text`), `request` and `reply` (each `verdict`, `summary`, `ports` and `hops`, and, with several [equal-cost paths](#equal-cost-paths), `paths`: the others, each `label`, `verdict`, `summary` and `hops`) and `notes`. `source` and `destination` carry `access` (`mac_address`, `host_id`, `hostname`, `port_name`, `vlan`, `last_seen`, `text`) when the end is one address and the caller has the MAC tracking feature. A hop through an inventory device has `interfaces`, each with `direction` (`in` or `out`), `name`, `measured`, `utilization_pct`, `in_bps`, `out_bps`, `speed_mbps`, `in_errors_per_sec`, `out_errors_per_sec`, `in_drops_per_sec`, `out_drops_per_sec` and `polled_at`; a value that was not measured is `null`. Each hop has `node`, `edge`, `label`, `site`, `provider`, `in`, `out`, `status` and `items`, and, on a request hop through an OPNsense firewall with firewall log evidence in the window, `log_evidence` (`window_hours`, `trace_says` `allowed`, `blocked` or empty, `rules` [`number`, `description`, `rule_key`, `logs_packets`, `passes`, `blocks`, `last_seen`], `flow` {`matched`, `passes`, `blocks`, `last_seen`, `rules`} or `null` when an end is no address or network, `contradiction`: a sentence when the log disagrees with the trace, else empty); each item `stage`, `status`, `where`, `text`, `rule` and, on the item that states a rule set's decision, `ports`. A `ports` value is `{"allowed": {"tcp": "80, 443", "icmp": "any"}, "partial": {"tcp": "8000-8080"}, "unknown": {}, "text": "allowed tcp 80, 443 · icmp; in part tcp 8000-8080"}`, with only the protocols asked about and only those that have ports in each list, or `null` for a direction that was not traced and for a trace that does not apply. A bad parameter returns HTTP 400 |
 | `GET` | `/api/topology/path/apps` | Suggestions for `destination_app`. Optional `q` (up to 128 characters; case-insensitive substring, names that start with it first) and `limit` (1 to 50, default 20). Returns `items`, each `name`, `kind` (`application`, `category` or `domain`) and `source` (`Cato application catalog`, `Cato custom application` or `Named by <rule set>`) |
+| `GET`, `POST` | `/api/topology/saved-paths` | [Saved paths](#saved-paths). `GET` returns `saved_paths` (each with its trace, `scheduled`, `interval_seconds`, `alert_on_change`, `status` (`unknown`, `expected`, `changed`, `error`), `verdict`, `summary`, `last_run_at`, `last_changed_at`, `last_error`, `last_run_id`, `expected_run_id`) and `available` (`false` for a caller limited to selected inventory groups, who has none). `POST` saves and runs one: JSON body `name` (unique), `source`, one of `destination` and `destination_app`, optional `source_node`, `destination_node`, `protocol`, `port`, `source_user` as for `/api/topology/path`, `scheduled`, `interval_seconds` (300 to 604800, default 3600), `alert_on_change`. HTTP 400 when it cannot be traced, 409 for a name in use. Writes need `topology.write` |
+| `PUT`, `DELETE` | `/api/topology/saved-paths/{id}` | Change `name`, `scheduled`, `interval_seconds` and `alert_on_change`, or delete it with its runs |
+| `POST` | `/api/topology/saved-paths/{id}/run` | Run it now. Optional JSON body `as_of`: a past time (ISO 8601), stored as a run that changes no state. Returns `run_id` and `saved_path` |
+| `POST` | `/api/topology/saved-paths/{id}/accept` | Make the newest run the expected one and resolve the alert |
+| `GET` | `/api/topology/saved-paths/{id}/runs`, `.../runs/{run_id}` | The newest 200 runs (`started_at`, `last_seen_at`, `run_count`, `as_of`, `verdict`, `summary`, `changed`), and one run with its `result` as `/api/topology/path` gave it |
+| `GET` | `/api/topology/saved-paths/{id}/compare?before=&after=` | Two runs (their ids) compared: `comparison` with `changed`, the verdicts and summaries, and per direction the hops side by side (`rows`: `change`, `before`, `after`, `items`) |
 | `GET` | `/api/topology/history/{kind}` | The caller's last runs of a tool, newest first: `kind` is `path` ([trace history](#trace-history)), `reachability` ([sweep history](#sweep-and-summary-history)) or `summarize`. Returns `entries` (each `id`, `data`: the inputs as the page sent them, and `used_at` UTC `YYYY-MM-DD HH:MM:SS`) and `limit` (30). An unknown `kind` returns HTTP 422. Needs `topology` |
 | `POST` | `/api/topology/history/{kind}` | Records a run at the top of the caller's history of `kind`. JSON body: `data` (a non-empty object of at most 64,000 characters as JSON) and optional `key` (up to 2,000 characters) naming what makes two runs the same; without it `data` itself is the key. A run with the same key replaces the older entry; past 30 the oldest is dropped. Returns the entry. A bad body returns HTTP 422. Needs `topology` (not `topology.write`) |
 | `DELETE` | `/api/topology/history/{kind}/{entry_id}` | Forgets one of the caller's runs; HTTP 404 when the caller has no such entry of that `kind` |

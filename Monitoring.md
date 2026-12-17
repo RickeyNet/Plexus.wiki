@@ -471,9 +471,10 @@ own (`netcontrol/monitoring_mode.py`, migration 0167):
   more reasons there are) and its open alert count, which opens the Alerts
   list filtered to the device. The whole card, or its name, opens the
   device page; the poll history is on the device page's Overview.
-  **Problems only** lists only the devices whose state is not OK
-  (`problems=true`, worked out over every matching device, then paged). The
-  summary counts open what they count: **Devices** the whole list, **IF
+  **Problems only** (`problems=true`) lists devices whose current state is
+  not OK. The total counts all matches you can see, even across pages.
+  Plexus loads poll values only for the page you open.
+  The summary counts open what they count: **Devices** the whole list, **IF
   Down** and **VPN Down** the devices with a down interface or VPN tunnel
   (`down=if_down`, `down=vpn_down`), **Open Alerts** the Alerts list. The
   search, the filters and the page live in the URL (`?q=`, `?by=`,
@@ -1954,15 +1955,26 @@ unknown host or one outside it; `hours` 1 to 720): `start`, `end`,
 service you may not read (every member on a host in your groups) keeps its
 kind and severity and loses the service's name.
 
-The same history rolls up by inventory group and by site.
-`GET /api/monitoring/health-rollup?by=group&hours=24` (`by` is `group` or
-`site`, `hours` 1 to 720; `monitoring` feature) returns one bucket per group
-or site, worst first: `hosts`, `current` (devices per state now: `ok`,
+The [Dashboard](Dashboard)'s **Network Health** panel draws the same
+history for all the devices you may read: the percentage healthy now and over
+time. `GET /api/monitoring/health-trend?hours=24` returns it. Its **Site
+Health** and **Device Type Health** panels draw the roll-up below by site and
+by device type, with each one's trend and flagged devices.
+
+The same history rolls up by inventory group, by site and by device type.
+`GET /api/monitoring/health-rollup?by=group&hours=24` (`by` is `group`,
+`site` or `device_type`, `hours` 1 to 720; `monitoring` feature) returns one
+bucket per group, site or device type, worst first: `hosts`, `current` (devices per state now: `ok`,
 `warning`, `critical`, `unreachable`, `down`; `unknown` is a device with no
 change stored yet), `worst` (the worst state now),
 `seconds` (device time in each state over the window) and `share` (those as
-a percentage of the device time whose state is known; null when none is).
-A device with no site is one bucket named **No site**. A device counts from
+a percentage of the device time whose state is known; null when none is),
+`points` (the bucket's trend, as the network health trend's) and `flagged`
+(the devices not `ok` now, worst first: `host_id`, `hostname`, `ip_address`,
+`state`, `since`, and the `reason` stored when the state began, a service you
+may not read unnamed).
+A device with no site is one bucket named **No site**. A device type's bucket
+has the stored type, such as `cisco_ios`, as its `id` and `name`. A device counts from
 its state at the start of the window, or from its first stored change, and
 only while Plexus polls it: a device in monitoring mode **Source** or
 **Off**, or with an address awaiting confirmation, is left out. You see only
@@ -2477,7 +2489,8 @@ has a host is on that host and follows it.
    egress check** or **Cato shared hosts check**. A vendor feed or Cato check
    adds its own entries under the alerts (see [Vendor alerts](#vendor-alerts)). **Route churn** shows only route table change
    alerts; the **Route history** button of their alert page lists the
-   stored route snapshots.
+   stored route snapshots. Select the device name in the dialog to open
+   that device's **Overview**.
    Every filter runs on the server over all alerts. The list shows 200
    alerts a page, newest first; **Newer** and **Older** move between pages.
    Every filter is kept in the page address, so a filtered list can be

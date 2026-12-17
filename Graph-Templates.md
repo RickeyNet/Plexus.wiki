@@ -17,9 +17,12 @@ dashboard ([Dashboard](Dashboard#custom-dashboards)).
 
 ## Where it is and what you need
 
-- **Observe > Monitoring > Configure**, sub-tabs **Graph Templates**,
-  **Host Templates** and **Graph Trees**. The old address `/graph-templates`
-  opens **Graph Templates**.
+- **Observe > Monitoring > Configure > Graphs**, one page with three
+  sections: **Graph templates**, **Host templates** and **Graph trees**.
+  Old **Graph Templates**, **Host Templates** and **Graph Trees** bookmarks
+  jump to the matching heading after that list and the lists above it load
+  or show an error. The old standalone address `/graph-templates` jumps to
+  **Graph templates**.
 - You need the `graph-templates` feature. It covers viewing and changing.
 - The metrics a template plots come from the monitoring poller, so devices
   must be polled. See [Monitoring](Monitoring).
@@ -28,7 +31,7 @@ dashboard ([Dashboard](Dashboard#custom-dashboards)).
 
 ### Create a template
 
-1. On **Graph Templates**, click **+ New Template**.
+1. In the **Graph templates** section, click **+ New Template**.
 2. In **New Graph Template**, fill in:
 
    | Field | Meaning | Default |
@@ -73,8 +76,8 @@ poller records: `cpu_percent`, `memory_percent`, `memory_used_mb`,
 `if_out_discards_rate`. The raw counters (`if_in_errors` and the others
 without `_rate`) are no longer recorded, so a series on one of them has no
 new data. The values of the custom OID profiles are recorded as
-`custom_<metric_name>` (type the name; the suggestion list does not offer
-them). See [Metrics collected](Monitoring#metrics-collected) and
+`custom_<metric_name>`, offered in the suggestion list
+after the built-in names (a table's rows are separate series, label `row`). See [Metrics collected](Monitoring#metrics-collected) and
 [Custom OID profiles](Monitoring#custom-oid-profiles).
 
 The suggestion list of the **Metric** field also offers names that the
@@ -95,7 +98,7 @@ you want.
 A host template says which graph templates a device of a given platform
 gets.
 
-1. On **Host Templates**, click **+ New Host Template**.
+1. In the **Host templates** section, click **+ New Host Template**.
 2. Fill in **Name**, **Description** and **Device Types (comma-separated,
    leave empty for all)**, for example `cisco_ios, cisco_nxos`. The device
    types are inventory platforms; empty means every device.
@@ -122,7 +125,7 @@ never gets the same graph twice.
 A graph tree is a named outline of header, device and graph nodes. Trees
 are stored and edited here only.
 
-1. On **Graph Trees**, click **+ New Tree**, enter a **Name** and an
+1. In the **Graph trees** section, click **+ New Tree**, enter a **Name** and an
    optional **Description**, and click **Create**.
 2. Click the tree to open it, then **+ Add Node**.
 3. Choose the **Type**:
