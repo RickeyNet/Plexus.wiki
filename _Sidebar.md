@@ -53,6 +53,7 @@
 
 - [Running Jobs](Running-Jobs)
 - [Show Commands](Show-Commands)
+- [Diagnosis Runbooks](Diagnosis-Runbooks)
 - [Writing Playbooks](Writing-Playbooks)
 - [Config Backups and Drift](Config-Backups-and-Drift)
 - [Intended Configuration](Intended-Configuration)
